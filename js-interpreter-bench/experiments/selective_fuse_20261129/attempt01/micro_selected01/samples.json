@@ -1,0 +1,902 @@
+[
+  {
+    "label": "SPARSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "stable",
+      "134217728"
+    ],
+    "binary_sha256": "b47b71d7286bb24e0e3328bf6964f9ac13e3e92d666bf6424a3ef57a13f43afe",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"stable\",\"N\":134217728,\"checksum\":402653184,\"expected\":402653184,\"elapsed_ms\":3200.633942127228}\n",
+    "stderr": "",
+    "wall_ms": 3211.985596921295,
+    "case": "stable",
+    "N": 134217728,
+    "rep": 1,
+    "ms": 3200.633942127228
+  },
+  {
+    "label": "SPARSE_NO_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE_NO_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "stable",
+      "134217728"
+    ],
+    "binary_sha256": "e85324024d347ddbb368cc38ee8200cf751e4bdd191c4c5cb5af7725510f81d9",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"stable\",\"N\":134217728,\"checksum\":402653184,\"expected\":402653184,\"elapsed_ms\":3271.8874390125275}\n",
+    "stderr": "",
+    "wall_ms": 3281.789147062227,
+    "case": "stable",
+    "N": 134217728,
+    "rep": 1,
+    "ms": 3271.8874390125275
+  },
+  {
+    "label": "SELECTIVE_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SELECTIVE_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "stable",
+      "134217728"
+    ],
+    "binary_sha256": "c66898d5647f3b3d01ebae74ce1befb72c6ccc79fcf3918b0c49dea3f4df9ed4",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"stable\",\"N\":134217728,\"checksum\":402653184,\"expected\":402653184,\"elapsed_ms\":3206.367913007736}\n",
+    "stderr": "",
+    "wall_ms": 3216.1773841362447,
+    "case": "stable",
+    "N": 134217728,
+    "rep": 1,
+    "ms": 3206.367913007736
+  },
+  {
+    "label": "SPARSE_NO_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE_NO_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "alternating",
+      "134217728"
+    ],
+    "binary_sha256": "e85324024d347ddbb368cc38ee8200cf751e4bdd191c4c5cb5af7725510f81d9",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"alternating\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":3973.26455616951}\n",
+    "stderr": "",
+    "wall_ms": 3982.171365991235,
+    "case": "alternating",
+    "N": 134217728,
+    "rep": 1,
+    "ms": 3973.26455616951
+  },
+  {
+    "label": "SELECTIVE_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SELECTIVE_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "alternating",
+      "134217728"
+    ],
+    "binary_sha256": "c66898d5647f3b3d01ebae74ce1befb72c6ccc79fcf3918b0c49dea3f4df9ed4",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"alternating\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":3999.2189450263977}\n",
+    "stderr": "",
+    "wall_ms": 4008.0146030522883,
+    "case": "alternating",
+    "N": 134217728,
+    "rep": 1,
+    "ms": 3999.2189450263977
+  },
+  {
+    "label": "SPARSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "alternating",
+      "134217728"
+    ],
+    "binary_sha256": "b47b71d7286bb24e0e3328bf6964f9ac13e3e92d666bf6424a3ef57a13f43afe",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"alternating\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":4050.1246271133423}\n",
+    "stderr": "",
+    "wall_ms": 4059.027710929513,
+    "case": "alternating",
+    "N": 134217728,
+    "rep": 1,
+    "ms": 4050.1246271133423
+  },
+  {
+    "label": "SELECTIVE_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SELECTIVE_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "phased",
+      "134217728"
+    ],
+    "binary_sha256": "c66898d5647f3b3d01ebae74ce1befb72c6ccc79fcf3918b0c49dea3f4df9ed4",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"phased\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":3200.7869539260864}\n",
+    "stderr": "",
+    "wall_ms": 3210.0522501859814,
+    "case": "phased",
+    "N": 134217728,
+    "rep": 1,
+    "ms": 3200.7869539260864
+  },
+  {
+    "label": "SPARSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "phased",
+      "134217728"
+    ],
+    "binary_sha256": "b47b71d7286bb24e0e3328bf6964f9ac13e3e92d666bf6424a3ef57a13f43afe",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"phased\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":3204.5073268413544}\n",
+    "stderr": "",
+    "wall_ms": 3213.3972889278084,
+    "case": "phased",
+    "N": 134217728,
+    "rep": 1,
+    "ms": 3204.5073268413544
+  },
+  {
+    "label": "SPARSE_NO_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE_NO_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "phased",
+      "134217728"
+    ],
+    "binary_sha256": "e85324024d347ddbb368cc38ee8200cf751e4bdd191c4c5cb5af7725510f81d9",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"phased\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":3249.8388860225677}\n",
+    "stderr": "",
+    "wall_ms": 3258.764441125095,
+    "case": "phased",
+    "N": 134217728,
+    "rep": 1,
+    "ms": 3249.8388860225677
+  },
+  {
+    "label": "SPARSE_NO_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE_NO_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "stable",
+      "134217728"
+    ],
+    "binary_sha256": "e85324024d347ddbb368cc38ee8200cf751e4bdd191c4c5cb5af7725510f81d9",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"stable\",\"N\":134217728,\"checksum\":402653184,\"expected\":402653184,\"elapsed_ms\":3244.865404844284}\n",
+    "stderr": "",
+    "wall_ms": 3254.131908994168,
+    "case": "stable",
+    "N": 134217728,
+    "rep": 2,
+    "ms": 3244.865404844284
+  },
+  {
+    "label": "SELECTIVE_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SELECTIVE_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "stable",
+      "134217728"
+    ],
+    "binary_sha256": "c66898d5647f3b3d01ebae74ce1befb72c6ccc79fcf3918b0c49dea3f4df9ed4",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"stable\",\"N\":134217728,\"checksum\":402653184,\"expected\":402653184,\"elapsed_ms\":3200.2507569789886}\n",
+    "stderr": "",
+    "wall_ms": 3209.624873008579,
+    "case": "stable",
+    "N": 134217728,
+    "rep": 2,
+    "ms": 3200.2507569789886
+  },
+  {
+    "label": "SPARSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "stable",
+      "134217728"
+    ],
+    "binary_sha256": "b47b71d7286bb24e0e3328bf6964f9ac13e3e92d666bf6424a3ef57a13f43afe",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"stable\",\"N\":134217728,\"checksum\":402653184,\"expected\":402653184,\"elapsed_ms\":3198.5713510513306}\n",
+    "stderr": "",
+    "wall_ms": 3208.030564012006,
+    "case": "stable",
+    "N": 134217728,
+    "rep": 2,
+    "ms": 3198.5713510513306
+  },
+  {
+    "label": "SELECTIVE_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SELECTIVE_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "alternating",
+      "134217728"
+    ],
+    "binary_sha256": "c66898d5647f3b3d01ebae74ce1befb72c6ccc79fcf3918b0c49dea3f4df9ed4",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"alternating\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":4011.382756948471}\n",
+    "stderr": "",
+    "wall_ms": 4020.105247851461,
+    "case": "alternating",
+    "N": 134217728,
+    "rep": 2,
+    "ms": 4011.382756948471
+  },
+  {
+    "label": "SPARSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "alternating",
+      "134217728"
+    ],
+    "binary_sha256": "b47b71d7286bb24e0e3328bf6964f9ac13e3e92d666bf6424a3ef57a13f43afe",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"alternating\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":4029.3291580677032}\n",
+    "stderr": "",
+    "wall_ms": 4037.9450728651136,
+    "case": "alternating",
+    "N": 134217728,
+    "rep": 2,
+    "ms": 4029.3291580677032
+  },
+  {
+    "label": "SPARSE_NO_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE_NO_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "alternating",
+      "134217728"
+    ],
+    "binary_sha256": "e85324024d347ddbb368cc38ee8200cf751e4bdd191c4c5cb5af7725510f81d9",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"alternating\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":4003.2884488105774}\n",
+    "stderr": "",
+    "wall_ms": 4012.0800910517573,
+    "case": "alternating",
+    "N": 134217728,
+    "rep": 2,
+    "ms": 4003.2884488105774
+  },
+  {
+    "label": "SPARSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "phased",
+      "134217728"
+    ],
+    "binary_sha256": "b47b71d7286bb24e0e3328bf6964f9ac13e3e92d666bf6424a3ef57a13f43afe",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"phased\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":3204.482792854309}\n",
+    "stderr": "",
+    "wall_ms": 3213.595564942807,
+    "case": "phased",
+    "N": 134217728,
+    "rep": 2,
+    "ms": 3204.482792854309
+  },
+  {
+    "label": "SPARSE_NO_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE_NO_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "phased",
+      "134217728"
+    ],
+    "binary_sha256": "e85324024d347ddbb368cc38ee8200cf751e4bdd191c4c5cb5af7725510f81d9",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"phased\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":3249.287677049637}\n",
+    "stderr": "",
+    "wall_ms": 3258.3177518099546,
+    "case": "phased",
+    "N": 134217728,
+    "rep": 2,
+    "ms": 3249.287677049637
+  },
+  {
+    "label": "SELECTIVE_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SELECTIVE_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "phased",
+      "134217728"
+    ],
+    "binary_sha256": "c66898d5647f3b3d01ebae74ce1befb72c6ccc79fcf3918b0c49dea3f4df9ed4",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"phased\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":3201.486667871475}\n",
+    "stderr": "",
+    "wall_ms": 3210.4244919028133,
+    "case": "phased",
+    "N": 134217728,
+    "rep": 2,
+    "ms": 3201.486667871475
+  },
+  {
+    "label": "SELECTIVE_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SELECTIVE_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "stable",
+      "134217728"
+    ],
+    "binary_sha256": "c66898d5647f3b3d01ebae74ce1befb72c6ccc79fcf3918b0c49dea3f4df9ed4",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"stable\",\"N\":134217728,\"checksum\":402653184,\"expected\":402653184,\"elapsed_ms\":3205.019471883774}\n",
+    "stderr": "",
+    "wall_ms": 3214.6644620224833,
+    "case": "stable",
+    "N": 134217728,
+    "rep": 3,
+    "ms": 3205.019471883774
+  },
+  {
+    "label": "SPARSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "stable",
+      "134217728"
+    ],
+    "binary_sha256": "b47b71d7286bb24e0e3328bf6964f9ac13e3e92d666bf6424a3ef57a13f43afe",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"stable\",\"N\":134217728,\"checksum\":402653184,\"expected\":402653184,\"elapsed_ms\":3204.356939792633}\n",
+    "stderr": "",
+    "wall_ms": 3214.044088963419,
+    "case": "stable",
+    "N": 134217728,
+    "rep": 3,
+    "ms": 3204.356939792633
+  },
+  {
+    "label": "SPARSE_NO_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE_NO_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "stable",
+      "134217728"
+    ],
+    "binary_sha256": "e85324024d347ddbb368cc38ee8200cf751e4bdd191c4c5cb5af7725510f81d9",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"stable\",\"N\":134217728,\"checksum\":402653184,\"expected\":402653184,\"elapsed_ms\":3369.151218891144}\n",
+    "stderr": "",
+    "wall_ms": 3378.955023130402,
+    "case": "stable",
+    "N": 134217728,
+    "rep": 3,
+    "ms": 3369.151218891144
+  },
+  {
+    "label": "SPARSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "alternating",
+      "134217728"
+    ],
+    "binary_sha256": "b47b71d7286bb24e0e3328bf6964f9ac13e3e92d666bf6424a3ef57a13f43afe",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"alternating\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":4046.4939510822296}\n",
+    "stderr": "",
+    "wall_ms": 4055.3085419815034,
+    "case": "alternating",
+    "N": 134217728,
+    "rep": 3,
+    "ms": 4046.4939510822296
+  },
+  {
+    "label": "SPARSE_NO_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE_NO_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "alternating",
+      "134217728"
+    ],
+    "binary_sha256": "e85324024d347ddbb368cc38ee8200cf751e4bdd191c4c5cb5af7725510f81d9",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"alternating\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":3972.8327481746674}\n",
+    "stderr": "",
+    "wall_ms": 3981.7527520935982,
+    "case": "alternating",
+    "N": 134217728,
+    "rep": 3,
+    "ms": 3972.8327481746674
+  },
+  {
+    "label": "SELECTIVE_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SELECTIVE_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "alternating",
+      "134217728"
+    ],
+    "binary_sha256": "c66898d5647f3b3d01ebae74ce1befb72c6ccc79fcf3918b0c49dea3f4df9ed4",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"alternating\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":3979.3516449928284}\n",
+    "stderr": "",
+    "wall_ms": 3988.107874058187,
+    "case": "alternating",
+    "N": 134217728,
+    "rep": 3,
+    "ms": 3979.3516449928284
+  },
+  {
+    "label": "SPARSE_NO_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE_NO_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "phased",
+      "134217728"
+    ],
+    "binary_sha256": "e85324024d347ddbb368cc38ee8200cf751e4bdd191c4c5cb5af7725510f81d9",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"phased\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":3244.5924592018127}\n",
+    "stderr": "",
+    "wall_ms": 3253.7394750397652,
+    "case": "phased",
+    "N": 134217728,
+    "rep": 3,
+    "ms": 3244.5924592018127
+  },
+  {
+    "label": "SELECTIVE_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SELECTIVE_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "phased",
+      "134217728"
+    ],
+    "binary_sha256": "c66898d5647f3b3d01ebae74ce1befb72c6ccc79fcf3918b0c49dea3f4df9ed4",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"phased\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":3200.8922069072723}\n",
+    "stderr": "",
+    "wall_ms": 3209.734161850065,
+    "case": "phased",
+    "N": 134217728,
+    "rep": 3,
+    "ms": 3200.8922069072723
+  },
+  {
+    "label": "SPARSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "phased",
+      "134217728"
+    ],
+    "binary_sha256": "b47b71d7286bb24e0e3328bf6964f9ac13e3e92d666bf6424a3ef57a13f43afe",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"phased\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":3200.2618939876556}\n",
+    "stderr": "",
+    "wall_ms": 3209.2412170022726,
+    "case": "phased",
+    "N": 134217728,
+    "rep": 3,
+    "ms": 3200.2618939876556
+  },
+  {
+    "label": "SPARSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "stable",
+      "134217728"
+    ],
+    "binary_sha256": "b47b71d7286bb24e0e3328bf6964f9ac13e3e92d666bf6424a3ef57a13f43afe",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"stable\",\"N\":134217728,\"checksum\":402653184,\"expected\":402653184,\"elapsed_ms\":3231.0924201011658}\n",
+    "stderr": "",
+    "wall_ms": 3240.603330079466,
+    "case": "stable",
+    "N": 134217728,
+    "rep": 4,
+    "ms": 3231.0924201011658
+  },
+  {
+    "label": "SPARSE_NO_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE_NO_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "stable",
+      "134217728"
+    ],
+    "binary_sha256": "e85324024d347ddbb368cc38ee8200cf751e4bdd191c4c5cb5af7725510f81d9",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"stable\",\"N\":134217728,\"checksum\":402653184,\"expected\":402653184,\"elapsed_ms\":3242.4467511177063}\n",
+    "stderr": "",
+    "wall_ms": 3251.7011701129377,
+    "case": "stable",
+    "N": 134217728,
+    "rep": 4,
+    "ms": 3242.4467511177063
+  },
+  {
+    "label": "SELECTIVE_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SELECTIVE_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "stable",
+      "134217728"
+    ],
+    "binary_sha256": "c66898d5647f3b3d01ebae74ce1befb72c6ccc79fcf3918b0c49dea3f4df9ed4",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"stable\",\"N\":134217728,\"checksum\":402653184,\"expected\":402653184,\"elapsed_ms\":3204.2514140605927}\n",
+    "stderr": "",
+    "wall_ms": 3213.7841507792473,
+    "case": "stable",
+    "N": 134217728,
+    "rep": 4,
+    "ms": 3204.2514140605927
+  },
+  {
+    "label": "SPARSE_NO_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE_NO_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "alternating",
+      "134217728"
+    ],
+    "binary_sha256": "e85324024d347ddbb368cc38ee8200cf751e4bdd191c4c5cb5af7725510f81d9",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"alternating\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":3988.1777651309967}\n",
+    "stderr": "",
+    "wall_ms": 3996.8454390764236,
+    "case": "alternating",
+    "N": 134217728,
+    "rep": 4,
+    "ms": 3988.1777651309967
+  },
+  {
+    "label": "SELECTIVE_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SELECTIVE_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "alternating",
+      "134217728"
+    ],
+    "binary_sha256": "c66898d5647f3b3d01ebae74ce1befb72c6ccc79fcf3918b0c49dea3f4df9ed4",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"alternating\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":4000.349457025528}\n",
+    "stderr": "",
+    "wall_ms": 4009.1595391277224,
+    "case": "alternating",
+    "N": 134217728,
+    "rep": 4,
+    "ms": 4000.349457025528
+  },
+  {
+    "label": "SPARSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "alternating",
+      "134217728"
+    ],
+    "binary_sha256": "b47b71d7286bb24e0e3328bf6964f9ac13e3e92d666bf6424a3ef57a13f43afe",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"alternating\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":4049.1218898296356}\n",
+    "stderr": "",
+    "wall_ms": 4057.9577470198274,
+    "case": "alternating",
+    "N": 134217728,
+    "rep": 4,
+    "ms": 4049.1218898296356
+  },
+  {
+    "label": "SELECTIVE_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SELECTIVE_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "phased",
+      "134217728"
+    ],
+    "binary_sha256": "c66898d5647f3b3d01ebae74ce1befb72c6ccc79fcf3918b0c49dea3f4df9ed4",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"phased\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":3203.136052131653}\n",
+    "stderr": "",
+    "wall_ms": 3212.220181012526,
+    "case": "phased",
+    "N": 134217728,
+    "rep": 4,
+    "ms": 3203.136052131653
+  },
+  {
+    "label": "SPARSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "phased",
+      "134217728"
+    ],
+    "binary_sha256": "b47b71d7286bb24e0e3328bf6964f9ac13e3e92d666bf6424a3ef57a13f43afe",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"phased\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":3237.33855509758}\n",
+    "stderr": "",
+    "wall_ms": 3246.561718173325,
+    "case": "phased",
+    "N": 134217728,
+    "rep": 4,
+    "ms": 3237.33855509758
+  },
+  {
+    "label": "SPARSE_NO_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE_NO_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "phased",
+      "134217728"
+    ],
+    "binary_sha256": "e85324024d347ddbb368cc38ee8200cf751e4bdd191c4c5cb5af7725510f81d9",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"phased\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":3309.2402210235596}\n",
+    "stderr": "",
+    "wall_ms": 3318.5926298610866,
+    "case": "phased",
+    "N": 134217728,
+    "rep": 4,
+    "ms": 3309.2402210235596
+  },
+  {
+    "label": "SPARSE_NO_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE_NO_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "stable",
+      "134217728"
+    ],
+    "binary_sha256": "e85324024d347ddbb368cc38ee8200cf751e4bdd191c4c5cb5af7725510f81d9",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"stable\",\"N\":134217728,\"checksum\":402653184,\"expected\":402653184,\"elapsed_ms\":3299.2896938323975}\n",
+    "stderr": "",
+    "wall_ms": 3308.922498021275,
+    "case": "stable",
+    "N": 134217728,
+    "rep": 5,
+    "ms": 3299.2896938323975
+  },
+  {
+    "label": "SELECTIVE_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SELECTIVE_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "stable",
+      "134217728"
+    ],
+    "binary_sha256": "c66898d5647f3b3d01ebae74ce1befb72c6ccc79fcf3918b0c49dea3f4df9ed4",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"stable\",\"N\":134217728,\"checksum\":402653184,\"expected\":402653184,\"elapsed_ms\":3208.264727115631}\n",
+    "stderr": "",
+    "wall_ms": 3217.847250867635,
+    "case": "stable",
+    "N": 134217728,
+    "rep": 5,
+    "ms": 3208.264727115631
+  },
+  {
+    "label": "SPARSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "stable",
+      "134217728"
+    ],
+    "binary_sha256": "b47b71d7286bb24e0e3328bf6964f9ac13e3e92d666bf6424a3ef57a13f43afe",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"stable\",\"N\":134217728,\"checksum\":402653184,\"expected\":402653184,\"elapsed_ms\":3202.030744075775}\n",
+    "stderr": "",
+    "wall_ms": 3211.443729000166,
+    "case": "stable",
+    "N": 134217728,
+    "rep": 5,
+    "ms": 3202.030744075775
+  },
+  {
+    "label": "SELECTIVE_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SELECTIVE_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "alternating",
+      "134217728"
+    ],
+    "binary_sha256": "c66898d5647f3b3d01ebae74ce1befb72c6ccc79fcf3918b0c49dea3f4df9ed4",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"alternating\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":4013.249805212021}\n",
+    "stderr": "",
+    "wall_ms": 4021.9439640641212,
+    "case": "alternating",
+    "N": 134217728,
+    "rep": 5,
+    "ms": 4013.249805212021
+  },
+  {
+    "label": "SPARSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "alternating",
+      "134217728"
+    ],
+    "binary_sha256": "b47b71d7286bb24e0e3328bf6964f9ac13e3e92d666bf6424a3ef57a13f43afe",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"alternating\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":4086.087688922882}\n",
+    "stderr": "",
+    "wall_ms": 4094.769811956212,
+    "case": "alternating",
+    "N": 134217728,
+    "rep": 5,
+    "ms": 4086.087688922882
+  },
+  {
+    "label": "SPARSE_NO_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE_NO_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "alternating",
+      "134217728"
+    ],
+    "binary_sha256": "e85324024d347ddbb368cc38ee8200cf751e4bdd191c4c5cb5af7725510f81d9",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"alternating\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":3970.147462129593}\n",
+    "stderr": "",
+    "wall_ms": 3978.6782099399716,
+    "case": "alternating",
+    "N": 134217728,
+    "rep": 5,
+    "ms": 3970.147462129593
+  },
+  {
+    "label": "SPARSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "phased",
+      "134217728"
+    ],
+    "binary_sha256": "b47b71d7286bb24e0e3328bf6964f9ac13e3e92d666bf6424a3ef57a13f43afe",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"phased\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":3203.8660559654236}\n",
+    "stderr": "",
+    "wall_ms": 3212.8145028837025,
+    "case": "phased",
+    "N": 134217728,
+    "rep": 5,
+    "ms": 3203.8660559654236
+  },
+  {
+    "label": "SPARSE_NO_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE_NO_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "phased",
+      "134217728"
+    ],
+    "binary_sha256": "e85324024d347ddbb368cc38ee8200cf751e4bdd191c4c5cb5af7725510f81d9",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"phased\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":3252.5464379787445}\n",
+    "stderr": "",
+    "wall_ms": 3261.3670339342207,
+    "case": "phased",
+    "N": 134217728,
+    "rep": 5,
+    "ms": 3252.5464379787445
+  },
+  {
+    "label": "SELECTIVE_FUSE",
+    "mode": "release",
+    "command": [
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SELECTIVE_FUSE.release/qjs",
+      "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/release/micro.js",
+      "phased",
+      "134217728"
+    ],
+    "binary_sha256": "c66898d5647f3b3d01ebae74ce1befb72c6ccc79fcf3918b0c49dea3f4df9ed4",
+    "script_sha256": "ce2a3802af6ca61678113897eacbc1d9ecd4a854d56509f07896350e8ee3292d",
+    "exit_code": 0,
+    "stdout": "SF_MICRO:{\"mode\":\"phased\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":3204.502194881439}\n",
+    "stderr": "",
+    "wall_ms": 3213.4298058226705,
+    "case": "phased",
+    "N": 134217728,
+    "rep": 5,
+    "ms": 3204.502194881439
+  }
+]

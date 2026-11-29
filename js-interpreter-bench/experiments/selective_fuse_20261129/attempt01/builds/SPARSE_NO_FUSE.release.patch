@@ -1,0 +1,14 @@
+--- a/read_ic_prepare.inc
++++ b/read_ic_prepare.inc
+@@ -38,10 +38,7 @@
+         op = *pc;
+         /* The following instruction is still ordinary, not rewritten yet.
+            Both replacements preserve instruction lengths and branch entries. */
+-        if ((op == OP_get_loc0 || op == OP_get_arg0) &&
+-            pos + 1 < b->byte_code_len && pc[1] == OP_get_field) {
+-            *pc = (op == OP_get_loc0) ? OP_v6_get_loc0 : OP_v6_get_arg0;
+-        }
++        /* NO_FUSE: retain ordinary argument/local loads; read IC unchanged. */
+         if (op == OP_get_field || op == OP_get_field2) {
+             b->read_ic_sites[index].atom = get_u32(pc + 1);
+             *pc = (op == OP_get_field) ? OP_get_field_rdi : OP_get_field2_rdi;

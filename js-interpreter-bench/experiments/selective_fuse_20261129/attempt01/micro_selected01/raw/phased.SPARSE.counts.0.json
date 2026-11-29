@@ -1,0 +1,16 @@
+{
+  "label": "SPARSE",
+  "mode": "counts",
+  "command": [
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE.counts/qjs",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/micro_scripts/counts/micro.js",
+    "phased",
+    "134217728"
+  ],
+  "binary_sha256": "e524b5f284897d230a806325dbb1c4c344529ea1ef720a791224e1cf947236d9",
+  "script_sha256": "57adda0c834e34cead33f2b1e4b116c22e930e85e230498f0bcca464b9cd6542",
+  "exit_code": 0,
+  "stdout": "SF_MICRO:{\"mode\":\"phased\",\"N\":134217728,\"checksum\":536870912,\"expected\":536870912,\"elapsed_ms\":7159.119013786316}\n",
+  "stderr": "SF_PROFILE:{\"schema\":1,\"C_bytes_requested\":497,\"function_records\":3,\"sites\":[{\"function_id\":\"2c279fc128fa1d830818012061dc0e72\",\"function\":\"phasedLoop\",\"file\":\"micro.js\",\"line\":18,\"column\":1,\"bytecode_len\":46,\"argc\":3,\"locals\":3,\"read_pc\":33,\"kind\":2,\"disabled\":0,\"prefix_entries\":134217728,\"attempts\":134217728,\"hits\":134217726,\"misses\":2,\"handler\":2,\"own\":0,\"fallback\":2,\"updates\":2}]}\nWB_COUNTS:{\"total_dispatch\":3019898900,\"counters\":{\"arg0_pair\":0,\"loc0_pair\":0,\"arg0_eligible_pair\":0,\"loc0_eligible_pair\":0,\"arg0_fuse_attempt\":0,\"arg0_fuse_hit\":0,\"arg0_fuse_miss\":0,\"loc0_fuse_attempt\":134217728,\"loc0_fuse_hit\":134217726,\"loc0_fuse_miss\":2,\"rdi_enter\":2,\"rdi_own_hit\":0,\"rdi_fallback\":2,\"rdi_own_update\":2,\"rdi2_enter\":0,\"rdi2_own_hit\":0,\"rdi2_proto_hit\":0,\"rdi2_fallback\":0,\"rdi2_own_update\":0,\"rdi2_proto_update\":0},\"opcodes\":{\"push_i32\":67108864,\"return\":1,\"get_array_el\":134217728,\"inc_loc\":134217728,\"div\":1,\"add\":134217728,\"lt\":134217729,\"gte\":134217728,\"and\":134217728,\"or\":134217728,\"push_0\":67108866,\"push_2\":1,\"push_i16\":134217728,\"get_loc8\":4,\"put_loc8\":1,\"get_loc1\":134217729,\"get_loc2\":402653185,\"put_loc0\":134217728,\"put_loc1\":134217729,\"put_loc2\":1,\"get_arg0\":134217728,\"get_arg1\":134217729,\"get_arg2\":134217728,\"if_false8\":268435457,\"goto8\":201326592,\"call3\":1,\"get_field_rdi\":2,\"v6_get_loc0\":134217728},\"marker_dispatches_excluded\":3}\n",
+  "wall_ms": 7170.339144999161
+}
