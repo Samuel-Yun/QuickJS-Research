@@ -1,0 +1,21 @@
+BUILD_PASS A release
+BUILD_PASS SPARSE release
+BUILD_PASS SPARSE_NO_FUSE release
+Traceback (most recent call last):
+  File "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/build.py", line 82, in <module>
+    if __name__=='__main__':main()
+                            ~~~~^^
+  File "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/build.py", line 81, in main
+    for label in args.labels:build(label,mode)
+                             ~~~~~^^^^^^^^^^^^
+  File "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/build.py", line 58, in build
+    d = sources(label, mode); stamp = out/f'{label}.{mode}.json'
+  File "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/build.py", line 53, in sources
+    if mode == 'counts': counters(d, label)
+                         ~~~~~~~~^^^^^^^^^^
+  File "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/build.py", line 24, in counters
+    q = once(q, anchor, ('#define WB_SPARSE 1\n' if label!='A' else '') + '#include "whitebox.inc"\n' + anchor)
+  File "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/common.py", line 22, in once
+    assert s.count(a) == 1, (a[:100], s.count(a))
+           ^^^^^^^^^^^^^^^
+AssertionError: ('/* argv[] is modified if (flags & JS_CALL_FLAG_COPY_ARGV) = 0. */', 2)

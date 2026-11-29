@@ -1,0 +1,439 @@
+--- a/qjs.c
++++ b/qjs.c
+@@ -42,6 +42,10 @@
+ 
+ #include "cutils.h"
+ #include "quickjs-libc.h"
++extern void wb_begin(void);
++extern void wb_end(void);
++static JSValue wb_js_begin(JSContext*c,JSValueConst t,int n,JSValueConst*a){wb_begin();return JS_UNDEFINED;}
++static JSValue wb_js_end(JSContext*c,JSValueConst t,int n,JSValueConst*a){wb_end();return JS_UNDEFINED;}
+ 
+ extern const uint8_t qjsc_repl[];
+ extern const uint32_t qjsc_repl_size;
+@@ -483,6 +487,7 @@
+ 
+     if (!empty_run) {
+         js_std_add_helpers(ctx, argc - optind, argv + optind);
++    {JSValue g=JS_GetGlobalObject(ctx);JS_SetPropertyStr(ctx,g,"__wb_begin",JS_NewCFunction(ctx,wb_js_begin,"__wb_begin",0));JS_SetPropertyStr(ctx,g,"__wb_end",JS_NewCFunction(ctx,wb_js_end,"__wb_end",0));JS_FreeValue(ctx,g);}
+ 
+         /* make 'std' and 'os' visible to non module code */
+         if (load_std) {
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -17850,6 +17850,8 @@
+ #pragma GCC diagnostic ignored "-Wunused-label"
+ #endif
+ 
++#define WB_SPARSE 1
++#include "whitebox.inc"
+ /* argv[] is modified if (flags & JS_CALL_FLAG_COPY_ARGV) = 0. */
+ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+                                JSValueConst this_obj, JSValueConst new_target,
+@@ -17865,11 +17867,13 @@
+     JSValue *local_buf, *stack_buf, *var_buf, *arg_buf, *sp, ret_val, *pval;
+     JSVarRef **var_refs;
+     size_t alloca_size;
++    const uint8_t *wb_prev = NULL; int wb_prev_op = -1; uint64_t wb_local_epoch = 0;
+ 
+ /* Prepared-only borrowed load. Preparation proved the next instruction;
+    the execution image is not rewritten after prepare. The original owning
+    argument/local slot is untouched and no callback/allocation occurs here. */
+ #define V6_PREPARED_BORROW(slot) do {                                    \
++    WB_ADD(opcode == OP_v6_get_arg0 ? W_ARG_TRY : W_LOC_TRY); \
+     JSValueConst receiver = (slot);                                    \
+     if (JS_VALUE_GET_TAG(receiver) == JS_TAG_OBJECT) {                   \
+         JSObject *object = JS_VALUE_GET_OBJ(receiver);                  \
+@@ -17877,15 +17881,17 @@
+         if (object->class_id == JS_CLASS_OBJECT && !object->is_exotic && \
+             site->shape == object->shape) {                            \
+             *sp++ = JS_DupValue(ctx, object->prop[site->prop_offset].u.value); \
++            WB_ADD(opcode == OP_v6_get_arg0 ? W_ARG_HIT : W_LOC_HIT); \
+             pc += 5;                                                   \
+             break;                                                     \
+         }                                                              \
+     }                                                                  \
++    WB_ADD(opcode == OP_v6_get_arg0 ? W_ARG_MISS : W_LOC_MISS); \
+     *sp++ = JS_DupValue(ctx, receiver);                                 \
+ } while (0)
+ 
+ #if !DIRECT_DISPATCH
+-#define SWITCH(pc)      switch (opcode = *pc++)
++#define SWITCH(pc)      switch (opcode = wb_dispatch(b, pc, &wb_prev, &wb_prev_op, &wb_local_epoch), pc++, opcode)
+ #define CASE(op)        case op
+ #define DEFAULT         default
+ #define BREAK           break
+@@ -17900,7 +17906,7 @@
+ #include "quickjs-opcode.h"
+         [ OP_COUNT ... 255 ] = &&case_default
+     };
+-#define SWITCH(pc)      goto *dispatch_table[opcode = *pc++];
++#define SWITCH(pc)      goto *dispatch_table[(opcode = wb_dispatch(b, pc, &wb_prev, &wb_prev_op, &wb_local_epoch), pc++, opcode)];
+ #ifdef OPCODE_ASM_LABEL
+ #define CASE(op)        case_ ## op: asm volatile("label_" #op ":\n.globl label_" #op); dummy_case_ ## op
+ #else
+@@ -17997,6 +18003,7 @@
+     ctx = b->realm; /* set the current realm */
+ 
+  restart:
++    wb_prev = NULL;
+     for(;;) {
+         int call_argc;
+         JSValue *call_argv;
+@@ -37420,6 +37427,7 @@
+ }
+ 
+ /* 'input' must be zero terminated i.e. input[input_len] = '\0'. */
++static int bc_after_script(JSContext*, JSValueConst);
+ static JSValue __JS_EvalInternal(JSContext *ctx, JSValueConst this_obj,
+                                  const char *input, size_t input_len,
+                                  const char *filename, int flags, int scope_idx)
+@@ -37525,7 +37533,16 @@
+     if (flags & JS_EVAL_FLAG_COMPILE_ONLY) {
+         ret_val = fun_obj;
+     } else {
++        const char *bc_file = getenv("QJS_INSPECT_FILE");
++        BOOL bc_selected = bc_file && !strcmp(filename, bc_file) &&
++                           eval_type == JS_EVAL_TYPE_GLOBAL;
++        JSValue bc_root = bc_selected ? JS_DupValue(ctx, fun_obj) : JS_UNDEFINED;
+         ret_val = JS_EvalFunctionInternal(ctx, fun_obj, this_obj, var_refs, sf);
++        if (bc_selected && !JS_IsException(ret_val) && bc_after_script(ctx, bc_root) < 0) {
++            JS_FreeValue(ctx, ret_val);
++            ret_val = JS_ThrowInternalError(ctx, "could not write bytecode snapshot");
++        }
++        JS_FreeValue(ctx, bc_root);
+     }
+     return ret_val;
+  fail1:
+@@ -61667,3 +61684,6 @@
+     JS_FreeValue(ctx, obj);
+     return 0;
+ }
++
++#define BC_METHOD 1
++#include "bytecode_snapshot.inc"
+--- a/read_ic_opcodes.inc
++++ b/read_ic_opcodes.inc
+@@ -10,6 +10,7 @@
+         JSShapeProperty *prs;                                           \
+         RDI_DLOCAL((uint32_t)(site - b->read_ic_sites));                  \
+         pc += 4;                                                        \
++        WB_ADD(keep ? W_RDI2_ENTER : W_RDI_ENTER); \
+         RDI_QUERY();                                                    \
+         if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {            \
+             p = JS_VALUE_GET_OBJ(obj);                                  \
+@@ -19,6 +20,7 @@
+                     if (site->shape == p->shape && holder &&            \
+                         holder->class_id == JS_CLASS_OBJECT && !holder->is_exotic && \
+                         site->holder_shape == holder->shape) {          \
++                        WB_ADD(W_RDI2_PROTO); \
+                         val = JS_DupValue(ctx, holder->prop[site->prop_offset].u.value); \
+                         goto name ## _done;                            \
+                     }                                                  \
+@@ -27,6 +29,7 @@
+                     offset = rdi_probe(site, p->shape RDI_DARG(d));      \
+                 }                                                      \
+                 if (offset != UINT32_MAX) {                             \
++                    WB_ADD(keep ? W_RDI2_OWN : W_RDI_OWN); \
+                     RDI_COUNT(hits);                                   \
+                     val = JS_DupValue(ctx, p->prop[offset].u.value);     \
+                     goto name ## _done;                                \
+@@ -34,6 +37,7 @@
+                 RDI_COUNT(shape_misses);                               \
+             }                                                           \
+         }                                                               \
++        WB_ADD(keep ? W_RDI2_FALLBACK : W_RDI_FALLBACK); \
+         RDI_COUNT(fallback);                                            \
+         atom = site->atom;                                              \
+         if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {            \
+@@ -52,12 +56,13 @@
+                             origin->class_id == JS_CLASS_OBJECT && !origin->is_exotic && \
+                             p->class_id == JS_CLASS_OBJECT && !p->is_exotic && \
+                             origin->shape->is_hashed && p->shape->is_hashed) \
+-                            v6_proto_update(ctx, site, origin->shape, p->shape, pr - p->prop); \
++                            (WB_ADD_EXPR(W_RDI2_PROTO_UPDATE), v6_proto_update(ctx, site, origin->shape, p->shape, pr - p->prop)); \
+                     }                                                  \
+                     else if (p->class_id != JS_CLASS_OBJECT || p->is_exotic) { RDI_REASON(special); } \
+                     else if (!p->shape->is_hashed) { RDI_REASON(unhashed); } \
+                     else {                                              \
+                         RDI_REASON(own_miss);                           \
++                        WB_ADD(keep ? W_RDI2_OWN_UPDATE : W_RDI_UPDATE); \
+                         rdi_update(ctx, site, p->shape, pr - p->prop RDI_DARG(d)); \
+                     }                                                   \
+                     break;                                              \
+--- a/read_ic_prepare.inc
++++ b/read_ic_prepare.inc
+@@ -38,10 +38,7 @@
+         op = *pc;
+         /* The following instruction is still ordinary, not rewritten yet.
+            Both replacements preserve instruction lengths and branch entries. */
+-        if ((op == OP_get_loc0 || op == OP_get_arg0) &&
+-            pos + 1 < b->byte_code_len && pc[1] == OP_get_field) {
+-            *pc = (op == OP_get_loc0) ? OP_v6_get_loc0 : OP_v6_get_arg0;
+-        }
++        /* NO_FUSE: retain ordinary argument/local loads; read IC unchanged. */
+         if (op == OP_get_field || op == OP_get_field2) {
+             b->read_ic_sites[index].atom = get_u32(pc + 1);
+             *pc = (op == OP_get_field) ? OP_get_field_rdi : OP_get_field2_rdi;
+--- a/whitebox.inc
++++ b/whitebox.inc
+@@ -0,0 +1,80 @@
++/* Diagnostic build only. No JS/IC objects are changed by these counters. */
++static const char *const wb_names[] = {
++#define FMT(f)
++#define DEF(id,size,pop,push,fmt) #id,
++#include "quickjs-opcode.h"
++#undef DEF
++#undef FMT
++};
++enum {
++    W_ARG_PAIR, W_LOC_PAIR, W_ARG_ELIGIBLE, W_LOC_ELIGIBLE,
++    W_ARG_TRY, W_ARG_HIT, W_ARG_MISS, W_LOC_TRY, W_LOC_HIT, W_LOC_MISS,
++    W_RDI_ENTER, W_RDI_OWN, W_RDI_FALLBACK, W_RDI_UPDATE,
++    W_RDI2_ENTER, W_RDI2_OWN, W_RDI2_PROTO, W_RDI2_FALLBACK,
++    W_RDI2_OWN_UPDATE, W_RDI2_PROTO_UPDATE, W_COUNT
++};
++static const char *const wb_counter_names[W_COUNT] = {
++    "arg0_pair", "loc0_pair", "arg0_eligible_pair", "loc0_eligible_pair",
++    "arg0_fuse_attempt", "arg0_fuse_hit", "arg0_fuse_miss",
++    "loc0_fuse_attempt", "loc0_fuse_hit", "loc0_fuse_miss",
++    "rdi_enter", "rdi_own_hit", "rdi_fallback", "rdi_own_update",
++    "rdi2_enter", "rdi2_own_hit", "rdi2_proto_hit", "rdi2_fallback",
++    "rdi2_own_update", "rdi2_proto_update"
++};
++static uint64_t wb_op[256], wb_c[W_COUNT], wb_epoch;
++static int wb_active, wb_skip_drop, wb_last = -1, wb_penultimate = -1;
++#define WB_ADD_EXPR(k) (wb_active ? (void)wb_c[k]++ : (void)0)
++#define WB_ADD(k) do { if(wb_active) wb_c[k]++; } while(0)
++/* Called at a real bytecode dispatch; previous PC belongs to this C activation.
++   Entry/resume/exception restart resets it. Recursion has its own local state. */
++static force_inline int wb_dispatch(JSFunctionBytecode *b, const uint8_t *pc,
++                                    const uint8_t **prev, int *prev_op,
++                                    uint64_t *epoch)
++{
++    int op = *pc;
++    if (!wb_active) { *prev = NULL; return op; }
++    if (*epoch != wb_epoch) { *prev = NULL; *epoch = wb_epoch; }
++    if (wb_skip_drop) {
++        assert(op == OP_drop); wb_skip_drop = 0; *prev = NULL; return op;
++    }
++    wb_op[op]++; wb_penultimate = wb_last; wb_last = op;
++    int field = op == OP_get_field;
++#ifdef WB_SPARSE
++    field |= op == OP_get_field_rdi;
++#endif
++    if (field && *prev && pc == *prev + 1) {
++        if (*prev_op == OP_get_arg0 || *prev_op == OP_get_loc0) {
++            int local = *prev_op == OP_get_loc0;
++            wb_c[local ? W_LOC_PAIR : W_ARG_PAIR]++;
++            /* Frozen prepare's exact syntactic pair rule, in the final image.
++               Allocation/UINT32 size failure is checked separately on SPARSE. */
++            if (pc < b->byte_code_buf + b->byte_code_len)
++                wb_c[local ? W_LOC_ELIGIBLE : W_ARG_ELIGIBLE]++;
++        }
++    }
++    *prev = pc; *prev_op = op; return op;
++}
++void wb_begin(void)
++{
++    assert(!wb_active);
++    memset(wb_op, 0, sizeof(wb_op)); memset(wb_c, 0, sizeof(wb_c));
++    wb_epoch++; wb_skip_drop = 1; wb_last = wb_penultimate = -1; wb_active = 1;
++}
++void wb_end(void)
++{
++    assert(wb_active && !wb_skip_drop);
++    /* The end marker is a fixed own global binding, invoked as get_var/call0.
++       Exclude its two dispatched instructions, as well as begin's dropped result.
++       There are no measured getter/property operations in this marker plumbing. */
++    assert(wb_penultimate == OP_get_var && wb_last == OP_call0);
++    assert(wb_op[OP_get_var] && wb_op[OP_call0]);
++    wb_op[OP_get_var]--; wb_op[OP_call0]--; wb_active = 0;
++    uint64_t total = 0; for(int i=0;i<256;i++) total += wb_op[i];
++    fprintf(stderr,"WB_COUNTS:{\"total_dispatch\":%llu,\"counters\":{",(unsigned long long)total);
++    for(int i=0;i<W_COUNT;i++) fprintf(stderr,"%s\"%s\":%llu",i?",":"",wb_counter_names[i],(unsigned long long)wb_c[i]);
++    fprintf(stderr,"},\"opcodes\":{"); int first = 1;
++    for(unsigned i=0;i<min_int(countof(wb_names),256);i++) if(wb_op[i]) {
++        fprintf(stderr,"%s\"%s\":%llu",first?"":",",wb_names[i],(unsigned long long)wb_op[i]); first=0;
++    }
++    fprintf(stderr,"},\"marker_dispatches_excluded\":3}\n");
++}
+--- a/bytecode_snapshot.inc
++++ b/bytecode_snapshot.inc
+@@ -0,0 +1,176 @@
++/* Inspection build only. Read live execution buffers after the selected script
++ * returns. No DUMP_BYTECODE, opcode/layout changes, or interpreter counters. */
++static const char *const bc_opcode_names[] = {
++#define FMT(f)
++#define DEF(id, size, n_pop, n_push, f) #id,
++#include "quickjs-opcode.h"
++#undef DEF
++#undef FMT
++};
++static const char *const bc_format_names[] = {
++#define FMT(f) #f,
++#define DEF(id, size, n_pop, n_push, f)
++#include "quickjs-opcode.h"
++#undef DEF
++#undef FMT
++};
++_Static_assert(countof(bc_opcode_names) == countof(opcode_info), "opcode names");
++
++static void bc_string(FILE *out, const char *s)
++{
++    const unsigned char *p = (const unsigned char *)s;
++    fputc('"', out);
++    for (; *p; p++) {
++        if (*p == '"' || *p == '\\') { fputc('\\', out); fputc(*p, out); }
++        else if (*p < 32) fprintf(out, "\\u%04x", *p);
++        else fputc(*p, out);
++    }
++    fputc('"', out);
++}
++
++static void bc_atom(FILE *out, JSContext *ctx, JSAtom atom)
++{
++    const char *s = JS_AtomToCString(ctx, atom);
++    bc_string(out, s ? s : "<atom unavailable>");
++    if (s) JS_FreeCString(ctx, s);
++}
++
++#ifdef BC_METHOD
++static void bc_shape(FILE *out, JSShape *shape)
++{
++    if (!shape) { fputs("null", out); return; }
++    fprintf(out, "{\"is_hashed\":%s,\"prop_count\":%u}",
++            shape->is_hashed ? "true" : "false", shape->prop_count);
++}
++#endif
++
++static void bc_function(FILE *out, JSContext *ctx, JSFunctionBytecode *b,
++                        unsigned id, int parent)
++{
++    fprintf(out, "{\"id\":%u,\"parent\":%d,\"function\":", id, parent);
++    bc_atom(out, ctx, b->func_name);
++    fprintf(out, ",\"byte_code_len\":%d,\"arg_count\":%u,\"var_count\":%u,"
++                 "\"stack_size\":%u", b->byte_code_len, b->arg_count,
++                 b->var_count, b->stack_size);
++#ifdef BC_METHOD
++    fprintf(out, ",\"ic_ready\":%s,\"ic_count\":%u,\"ctor_count\":%u",
++            b->read_ic_ready ? "true" : "false", b->read_ic_count, b->four_count);
++#else
++    fputs(",\"ic_ready\":null,\"ic_count\":0,\"ctor_count\":0", out);
++#endif
++    fputs(",\"opcodes\":[", out);
++    for (int pos = 0; pos < b->byte_code_len;) {
++        int op = b->byte_code_buf[pos], index = op;
++        assert(op < OP_COUNT);
++        const JSOpCode *oi = &short_opcode_info(op);
++        assert(oi->size && pos + oi->size <= b->byte_code_len);
++#if SHORT_OPCODES
++        if (op >= OP_TEMP_START) index += OP_TEMP_END - OP_TEMP_START;
++#endif
++        if (pos) fputc(',', out);
++        fprintf(out, "{\"pc\":%d,\"name\":", pos);
++        bc_string(out, bc_opcode_names[index]);
++        fprintf(out, ",\"size\":%u,\"pop\":%u,\"push\":%u,\"format\":",
++                oi->size, oi->n_pop, oi->n_push);
++        bc_string(out, bc_format_names[oi->fmt]);
++        fputs(",\"raw\":\"", out);
++        for (int i = 0; i < oi->size; i++) fprintf(out, "%02x", b->byte_code_buf[pos+i]);
++        fputc('"', out);
++        switch (oi->fmt) {
++        case OP_FMT_atom: case OP_FMT_atom_u8: case OP_FMT_atom_u16:
++        case OP_FMT_atom_label_u8: case OP_FMT_atom_label_u16:
++            fputs(",\"atom\":", out);
++            bc_atom(out, ctx, get_u32(b->byte_code_buf+pos+1));
++            break;
++        default: break;
++        }
++        JSAtom binding = JS_ATOM_NULL;
++        unsigned slot = 0;
++        switch (oi->fmt) {
++        case OP_FMT_var_ref:
++            slot = get_u16(b->byte_code_buf+pos+1);
++            if (slot < b->closure_var_count) binding = b->closure_var[slot].var_name;
++            break;
++        case OP_FMT_none_var_ref:
++            slot = (op - OP_get_var_ref0) % 4;
++            if (slot < b->closure_var_count) binding = b->closure_var[slot].var_name;
++            break;
++        case OP_FMT_loc8: case OP_FMT_loc: case OP_FMT_none_loc:
++            slot = oi->fmt == OP_FMT_loc8 ? b->byte_code_buf[pos+1] :
++                   oi->fmt == OP_FMT_loc ? get_u16(b->byte_code_buf+pos+1) : (op-OP_get_loc0)%4;
++            if (b->vardefs && slot < b->var_count) binding = b->vardefs[b->arg_count+slot].var_name;
++            break;
++        case OP_FMT_arg: case OP_FMT_none_arg:
++            slot = oi->fmt == OP_FMT_arg ? get_u16(b->byte_code_buf+pos+1) : (op-OP_get_arg0)%4;
++            if (b->vardefs && slot < b->arg_count) binding = b->vardefs[slot].var_name;
++            break;
++        default: break;
++        }
++        if (binding) {
++            fputs(",\"binding\":", out); bc_atom(out, ctx, binding);
++        }
++#ifdef BC_METHOD
++        if (op == OP_get_field_rdi || op == OP_get_field2_rdi || op == OP_put_field_shared) {
++            uint32_t delta = get_u32(b->byte_code_buf+pos+1);
++            ReadICSite *site = (ReadICSite *)(b->byte_code_buf+pos+1+delta);
++            assert(site >= b->read_ic_sites && site < b->read_ic_sites+b->read_ic_count);
++            fprintf(out, ",\"site_index\":%u,\"delta\":%u,\"atom\":",
++                    (unsigned)(site-b->read_ic_sites), delta);
++            bc_atom(out, ctx, site->atom);
++        } else if (op == OP_four_ctor) {
++            unsigned i = get_u16(b->byte_code_buf+pos+1);
++            assert(i < b->four_count);
++            fprintf(out, ",\"constructor_index\":%u,\"argc\":%u", i, b->four_sites[i].argc);
++        }
++#endif
++        fputc('}', out);
++        pos += oi->size;
++    }
++    fputs("],\"read_sites\":[", out);
++#ifdef BC_METHOD
++    for (unsigned i = 0; i < b->read_ic_count; i++) {
++        ReadICSite *s = &b->read_ic_sites[i];
++        if (i) fputc(',', out);
++        fprintf(out, "{\"index\":%u,\"atom\":", i); bc_atom(out, ctx, s->atom);
++        fprintf(out, ",\"offset\":%u,\"shape\":", s->prop_offset); bc_shape(out, s->shape);
++        fputs(",\"holder_shape\":", out); bc_shape(out, s->holder_shape);
++        fputc('}', out);
++    }
++#endif
++    fputs("],\"constructor_sites\":[", out);
++#ifdef BC_METHOD
++    for (unsigned i = 0; i < b->four_count; i++) {
++        FourSite *s = &b->four_sites[i];
++        if (i) fputc(',', out);
++        fprintf(out, "{\"index\":%u,\"pc\":%u,\"argc\":%u,\"positive_plan\":%s,"
++                     "\"negative_target\":%s}", i, s->pc, s->argc,
++                s->plan ? "true" : "false", JS_IsObject(s->negative) ? "true" : "false");
++    }
++#endif
++    fputs("]}\n", out);
++}
++
++static void bc_walk(FILE *out, JSContext *ctx, JSFunctionBytecode *b,
++                    int parent, unsigned *next)
++{
++    unsigned id = (*next)++;
++    bc_function(out, ctx, b, id, parent);
++    for (int i = 0; i < b->cpool_count; i++) {
++        JSValueConst value = b->cpool[i];
++        if (JS_VALUE_GET_TAG(value) == JS_TAG_FUNCTION_BYTECODE)
++            bc_walk(out, ctx, JS_VALUE_GET_PTR(value), id, next);
++    }
++}
++
++static int bc_after_script(JSContext *ctx, JSValueConst root)
++{
++    const char *path = getenv("QJS_INSPECT_OUTPUT");
++    if (!path || JS_VALUE_GET_TAG(root) != JS_TAG_FUNCTION_BYTECODE) return -1;
++    FILE *out = fopen(path, "w");
++    if (!out) return -1;
++    unsigned next = 0;
++    bc_walk(out, ctx, JS_VALUE_GET_PTR(root), -1, &next);
++    int failed = ferror(out);
++    if (fclose(out)) failed = 1;
++    return failed ? -1 : 0;
++}

@@ -1,0 +1,14 @@
+{
+  "label": "SPARSE_NO_FUSE",
+  "mode": "counts",
+  "command": [
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/builds/work/SPARSE_NO_FUSE.counts/qjs",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/diagnostic_scripts/sunspider/controlflow-recursive.js"
+  ],
+  "binary_sha256": "9f8cc8e5e7a5966f144971acaae78f83e345b515c301b22a140a7cf8e87276f0",
+  "script_sha256": "8f80871ce84006c4edf22a2d9947745a41abdd2e80eb376394765f04364c420c",
+  "exit_code": 0,
+  "stdout": "TEB_RESULT:{\"benchmark\":\"SunSpider\",\"case\":\"controlflow-recursive\",\"mode\":\"MAIN_MONOTONIC_V1\",\"phase\":\"measure\",\"N\":256,\"checksum\":\"57775\",\"correctness\":\"PASS\",\"timer\":\"benchNow\",\"start_ms\":1467481088.814891,\"stop_ms\":1467483118.437149,\"elapsed_ms\":2029.6222579479218,\"elapsed_per_call_ms\":7.928211945109069,\"warmup_calls\":0}\n",
+  "stderr": "WB_COUNTS:{\"total_dispatch\":731533062,\"counters\":{\"arg0_pair\":0,\"loc0_pair\":0,\"arg0_eligible_pair\":0,\"loc0_eligible_pair\":0,\"arg0_fuse_attempt\":0,\"arg0_fuse_hit\":0,\"arg0_fuse_miss\":0,\"loc0_fuse_attempt\":0,\"loc0_fuse_hit\":0,\"loc0_fuse_miss\":0,\"rdi_enter\":0,\"rdi_own_hit\":0,\"rdi_fallback\":0,\"rdi_own_update\":0,\"rdi2_enter\":0,\"rdi2_own_hit\":0,\"rdi2_proto_hit\":0,\"rdi2_fallback\":0,\"rdi2_own_update\":0,\"rdi2_proto_update\":0},\"opcodes\":{\"push_i32\":256,\"tail_call\":11960576,\"return\":50884864,\"get_var\":256,\"inc_loc\":1024,\"mul\":1536,\"add\":21685760,\"sub\":57999104,\"lt\":29344257,\"lte\":1024,\"gte\":19375872,\"eq\":21241856,\"neq\":256,\"push_0\":21242113,\"push_1\":65117952,\"push_2\":44017152,\"push_3\":2560,\"push_5\":1024,\"push_i8\":768,\"fclosure8\":768,\"get_loc8\":5120,\"put_loc8\":512,\"get_loc0\":768,\"get_loc1\":1025,\"get_loc2\":1025,\"get_loc3\":1280,\"put_loc0\":256,\"put_loc1\":256,\"put_loc2\":257,\"put_loc3\":1280,\"set_loc3\":1536,\"get_arg0\":120844544,\"get_arg1\":55040512,\"get_arg2\":29063424,\"get_var_ref0\":62842880,\"if_false8\":69963265,\"goto8\":1024,\"call0\":256,\"call1\":29344000,\"call2\":7008768,\"call3\":14532096},\"marker_dispatches_excluded\":3}\n",
+  "wall_ms": 2036.4116900600493
+}

@@ -1,0 +1,12 @@
+COUNTER_CHECK stable_arg A
+Traceback (most recent call last):
+  File "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/validate.py", line 74, in <module>
+    if __name__=='__main__':main()
+                            ~~~~^^
+  File "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/validate.py", line 38, in main
+    cc=records(r);assert len(cc)==1;d=cc[0];check_counts(d,label)
+                                            ~~~~~~~~~~~~^^^^^^^^^
+  File "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/validate.py", line 14, in check_counts
+    assert o.get('v6_get_arg0',0)==c['arg0_fuse_attempt']
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

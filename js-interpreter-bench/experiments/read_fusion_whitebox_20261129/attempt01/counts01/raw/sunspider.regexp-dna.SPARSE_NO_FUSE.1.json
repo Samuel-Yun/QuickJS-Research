@@ -1,0 +1,14 @@
+{
+  "label": "SPARSE_NO_FUSE",
+  "mode": "counts",
+  "command": [
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/builds/work/SPARSE_NO_FUSE.counts/qjs",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/diagnostic_scripts/sunspider/regexp-dna.js"
+  ],
+  "binary_sha256": "9f8cc8e5e7a5966f144971acaae78f83e345b515c301b22a140a7cf8e87276f0",
+  "script_sha256": "9984c17b0be8b5ea9a876060912a132135728c80356ad23c992153d1d68f5ebc",
+  "exit_code": 0,
+  "stdout": "TEB_RESULT:{\"benchmark\":\"SunSpider\",\"case\":\"regexp-dna\",\"mode\":\"MAIN_MONOTONIC_V1\",\"phase\":\"measure\",\"N\":256,\"checksum\":\"249:300056\",\"correctness\":\"PASS\",\"timer\":\"benchNow\",\"start_ms\":1467671402.987746,\"stop_ms\":1467690087.535347,\"elapsed_ms\":18684.547600984573,\"elapsed_per_call_ms\":72.98651406634599,\"warmup_calls\":0}\n",
+  "stderr": "WB_COUNTS:{\"total_dispatch\":117254,\"counters\":{\"arg0_pair\":0,\"loc0_pair\":0,\"arg0_eligible_pair\":0,\"loc0_eligible_pair\":0,\"arg0_fuse_attempt\":0,\"arg0_fuse_hit\":0,\"arg0_fuse_miss\":0,\"loc0_fuse_attempt\":0,\"loc0_fuse_hit\":0,\"loc0_fuse_miss\":0,\"rdi_enter\":2304,\"rdi_own_hit\":0,\"rdi_fallback\":2304,\"rdi_own_update\":0,\"rdi2_enter\":5376,\"rdi2_own_hit\":0,\"rdi2_proto_hit\":0,\"rdi2_fallback\":5376,\"rdi2_own_update\":0,\"rdi2_proto_update\":0},\"opcodes\":{\"push_atom_value\":8448,\"object\":256,\"drop\":1280,\"dup\":2304,\"tail_call\":256,\"call_method\":5376,\"array_from\":512,\"regexp\":2560,\"get_var\":10496,\"put_var\":5120,\"get_array_el\":7424,\"define_field\":2816,\"for_in_start\":512,\"for_in_next\":5632,\"inc_loc\":256,\"add\":10240,\"lt\":257,\"neq\":512,\"push_0\":1,\"push_const8\":5120,\"push_empty_string\":512,\"get_loc8\":11264,\"put_loc8\":3584,\"get_loc1\":6913,\"get_loc2\":257,\"put_loc1\":3072,\"put_loc2\":257,\"put_loc3\":512,\"set_loc1\":512,\"get_arg0\":256,\"get_length\":3328,\"if_false8\":6401,\"if_true8\":2304,\"goto8\":768,\"call0\":256,\"get_field_rdi\":2304,\"get_field2_rdi\":5376},\"marker_dispatches_excluded\":3}\n",
+  "wall_ms": 18693.519552936777
+}
