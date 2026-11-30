@@ -1,0 +1,14 @@
+{
+  "label": "READ_IC_2SLOT",
+  "mode": "counts",
+  "command": [
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_ic_2slot_20261130/attempt01/builds/work/READ_IC_2SLOT.counts/qjs",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_ic_2slot_20261130/attempt01/diagnostic_scripts/sunspider/access-fannkuch.js"
+  ],
+  "binary_sha256": "0d1c4187f5c138867cbc5469cdfee8b569d4a8ad514482158235735c8f9dd0c7",
+  "script_sha256": "ed4b873e12fedb875747782e84fa5aacad261ac3ef429cf8ef7ff80cec298d37",
+  "exit_code": 0,
+  "stdout": "TEB_RESULT:{\"benchmark\":\"SunSpider\",\"case\":\"access-fannkuch\",\"mode\":\"MAIN_MONOTONIC_V1\",\"phase\":\"measure\",\"N\":64,\"checksum\":\"22\",\"correctness\":\"PASS\",\"timer\":\"benchNow\",\"start_ms\":1533218837.64927,\"stop_ms\":1533221924.333501,\"elapsed_ms\":3086.684231042862,\"elapsed_per_call_ms\":48.22944111004472,\"warmup_calls\":0}\n",
+  "stderr": "WB_COUNTS:{\"total_dispatch\":1351684806,\"counters\":{\"arg0_pair\":0,\"loc0_pair\":0,\"arg0_eligible_pair\":0,\"loc0_eligible_pair\":0,\"arg0_fuse_attempt\":0,\"arg0_fuse_hit\":0,\"arg0_fuse_miss\":0,\"loc0_fuse_attempt\":0,\"loc0_fuse_hit\":0,\"loc0_fuse_miss\":0,\"rdi_enter\":0,\"rdi_own_hit\":0,\"rdi_fallback\":0,\"rdi_own_update\":0,\"rdi2_enter\":15360,\"rdi2_own_hit\":0,\"rdi2_proto_hit\":0,\"rdi2_fallback\":15360,\"rdi2_own_update\":0,\"rdi2_proto_update\":0,\"secondary_probe\":0,\"secondary_hit\":0,\"secondary_transfer\":0,\"secondary_eviction\":0,\"own_descriptor_queries\":0},\"opcodes\":{\"drop\":2257920,\"dup\":2580480,\"tail_call\":64,\"call_method\":15360,\"return\":64,\"get_var\":320,\"get_array_el\":98916736,\"put_array_el\":79149504,\"if_false\":2580480,\"dec_loc\":1853504,\"inc_loc\":50858688,\"lnot\":14914048,\"add\":17396736,\"sub\":51844608,\"sar\":10352128,\"lt\":65015617,\"gt\":6415360,\"eq\":21605952,\"neq\":4434048,\"push_0\":57447617,\"push_1\":38454976,\"push_i8\":2580608,\"fclosure8\":64,\"push_empty_string\":1920,\"get_loc8\":379845312,\"put_loc8\":70362112,\"set_loc8\":12333568,\"get_loc0\":2580544,\"get_loc1\":119299457,\"get_loc2\":43606721,\"get_loc3\":15155328,\"put_loc0\":128,\"put_loc1\":128,\"put_loc2\":129,\"put_loc3\":192,\"get_arg0\":22291008,\"if_false8\":88198657,\"if_true8\":7014400,\"goto8\":59724160,\"goto16\":2580416,\"call0\":64,\"call1\":320,\"get_field2_rdi\":15360},\"marker_dispatches_excluded\":3}\n",
+  "wall_ms": 3093.1898839771748
+}
