@@ -1,0 +1,691 @@
+--- a/qjs.c
++++ b/qjs.c
+@@ -42,6 +42,10 @@
+ 
+ #include "cutils.h"
+ #include "quickjs-libc.h"
++extern void wb_begin(void);
++extern void wb_end(void);
++static JSValue wb_js_begin(JSContext*c,JSValueConst t,int n,JSValueConst*a){wb_begin();return JS_UNDEFINED;}
++static JSValue wb_js_end(JSContext*c,JSValueConst t,int n,JSValueConst*a){wb_end();return JS_UNDEFINED;}
+ 
+ extern const uint8_t qjsc_repl[];
+ extern const uint32_t qjsc_repl_size;
+@@ -483,6 +487,7 @@
+ 
+     if (!empty_run) {
+         js_std_add_helpers(ctx, argc - optind, argv + optind);
++    {JSValue g=JS_GetGlobalObject(ctx);JS_SetPropertyStr(ctx,g,"__wb_begin",JS_NewCFunction(ctx,wb_js_begin,"__wb_begin",0));JS_SetPropertyStr(ctx,g,"__wb_end",JS_NewCFunction(ctx,wb_js_end,"__wb_end",0));JS_FreeValue(ctx,g);}
+ 
+         /* make 'std' and 'os' visible to non module code */
+         if (load_std) {
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -1,3 +1,5 @@
++#define SF_SELECTIVE 1
++#define SF_DIAG 1
+ /*
+  * QuickJS Javascript Engine
+  *
+@@ -727,6 +729,7 @@
+     uint8_t read_ic_ready;
+     FourSite *four_sites;
+     uint32_t four_count;
++    struct SFProfile *sf_profile;
+ #ifdef READ_IC_DIAGNOSTIC
+     RDIFunctionDiag *read_ic_diag;
+ #endif
+@@ -17850,6 +17853,8 @@
+ #pragma GCC diagnostic ignored "-Wunused-label"
+ #endif
+ 
++#define WB_SPARSE 1
++#include "whitebox.inc"
+ /* argv[] is modified if (flags & JS_CALL_FLAG_COPY_ARGV) = 0. */
+ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+                                JSValueConst this_obj, JSValueConst new_target,
+@@ -17865,11 +17870,14 @@
+     JSValue *local_buf, *stack_buf, *var_buf, *arg_buf, *sp, ret_val, *pval;
+     JSVarRef **var_refs;
+     size_t alloca_size;
++    const uint8_t *wb_prev = NULL; int wb_prev_op = -1; uint64_t wb_local_epoch = 0;
+ 
+ /* Prepared-only borrowed load. Preparation proved the next instruction;
+    the execution image is not rewritten after prepare. The original owning
+    argument/local slot is untouched and no callback/allocation occurs here. */
+ #define V6_PREPARED_BORROW(slot) do {                                    \
++    WB_ADD(opcode == OP_v6_get_arg0 ? W_ARG_TRY : W_LOC_TRY); \
++    if(wb_active)sf_fuse(b,pc,1); \
+     JSValueConst receiver = (slot);                                    \
+     if (JS_VALUE_GET_TAG(receiver) == JS_TAG_OBJECT) {                   \
+         JSObject *object = JS_VALUE_GET_OBJ(receiver);                  \
+@@ -17877,15 +17885,19 @@
+         if (object->class_id == JS_CLASS_OBJECT && !object->is_exotic && \
+             site->shape == object->shape) {                            \
+             *sp++ = JS_DupValue(ctx, object->prop[site->prop_offset].u.value); \
++            WB_ADD(opcode == OP_v6_get_arg0 ? W_ARG_HIT : W_LOC_HIT); \
++    if(wb_active)sf_fuse(b,pc,2); \
+             pc += 5;                                                   \
+             break;                                                     \
+         }                                                              \
+     }                                                                  \
++    WB_ADD(opcode == OP_v6_get_arg0 ? W_ARG_MISS : W_LOC_MISS); \
++    if(wb_active)sf_fuse(b,pc,3); \
+     *sp++ = JS_DupValue(ctx, receiver);                                 \
+ } while (0)
+ 
+ #if !DIRECT_DISPATCH
+-#define SWITCH(pc)      switch (opcode = *pc++)
++#define SWITCH(pc)      switch (opcode = wb_dispatch(b, pc, &wb_prev, &wb_prev_op, &wb_local_epoch), pc++, opcode)
+ #define CASE(op)        case op
+ #define DEFAULT         default
+ #define BREAK           break
+@@ -17900,7 +17912,7 @@
+ #include "quickjs-opcode.h"
+         [ OP_COUNT ... 255 ] = &&case_default
+     };
+-#define SWITCH(pc)      goto *dispatch_table[opcode = *pc++];
++#define SWITCH(pc)      goto *dispatch_table[(opcode = wb_dispatch(b, pc, &wb_prev, &wb_prev_op, &wb_local_epoch), pc++, opcode)];
+ #ifdef OPCODE_ASM_LABEL
+ #define CASE(op)        case_ ## op: asm volatile("label_" #op ":\n.globl label_" #op); dummy_case_ ## op
+ #else
+@@ -17997,6 +18009,7 @@
+     ctx = b->realm; /* set the current realm */
+ 
+  restart:
++    wb_prev = NULL;
+     for(;;) {
+         int call_argc;
+         JSValue *call_argv;
+@@ -32340,6 +32353,7 @@
+ }
+ 
+ #include "four_prepare.inc"
++#include "selective_prepare.inc"
+ #include "read_ic_prepare.inc"
+ 
+ static void free_bytecode_atoms(JSRuntime *rt,
+@@ -37420,6 +37434,7 @@
+ }
+ 
+ /* 'input' must be zero terminated i.e. input[input_len] = '\0'. */
++static int bc_after_script(JSContext*, JSValueConst);
+ static JSValue __JS_EvalInternal(JSContext *ctx, JSValueConst this_obj,
+                                  const char *input, size_t input_len,
+                                  const char *filename, int flags, int scope_idx)
+@@ -37525,7 +37540,16 @@
+     if (flags & JS_EVAL_FLAG_COMPILE_ONLY) {
+         ret_val = fun_obj;
+     } else {
++        const char *bc_file = getenv("QJS_INSPECT_FILE");
++        BOOL bc_selected = bc_file && !strcmp(filename, bc_file) &&
++                           eval_type == JS_EVAL_TYPE_GLOBAL;
++        JSValue bc_root = bc_selected ? JS_DupValue(ctx, fun_obj) : JS_UNDEFINED;
+         ret_val = JS_EvalFunctionInternal(ctx, fun_obj, this_obj, var_refs, sf);
++        if (bc_selected && !JS_IsException(ret_val) && bc_after_script(ctx, bc_root) < 0) {
++            JS_FreeValue(ctx, ret_val);
++            ret_val = JS_ThrowInternalError(ctx, "could not write bytecode snapshot");
++        }
++        JS_FreeValue(ctx, bc_root);
+     }
+     return ret_val;
+  fail1:
+@@ -61667,3 +61691,6 @@
+     JS_FreeValue(ctx, obj);
+     return 0;
+ }
++
++#define BC_METHOD 1
++#include "bytecode_snapshot.inc"
+--- a/read_ic_opcodes.inc
++++ b/read_ic_opcodes.inc
+@@ -10,6 +10,8 @@
+         JSShapeProperty *prs;                                           \
+         RDI_DLOCAL((uint32_t)(site - b->read_ic_sites));                  \
+         pc += 4;                                                        \
++        WB_ADD(keep ? W_RDI2_ENTER : W_RDI_ENTER); \
++        if(!keep && wb_active)sf_note(b,site-b->read_ic_sites,4); \
+         RDI_QUERY();                                                    \
+         if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {            \
+             p = JS_VALUE_GET_OBJ(obj);                                  \
+@@ -19,6 +21,7 @@
+                     if (site->shape == p->shape && holder &&            \
+                         holder->class_id == JS_CLASS_OBJECT && !holder->is_exotic && \
+                         site->holder_shape == holder->shape) {          \
++                        WB_ADD(W_RDI2_PROTO); \
+                         val = JS_DupValue(ctx, holder->prop[site->prop_offset].u.value); \
+                         goto name ## _done;                            \
+                     }                                                  \
+@@ -27,6 +30,8 @@
+                     offset = rdi_probe(site, p->shape RDI_DARG(d));      \
+                 }                                                      \
+                 if (offset != UINT32_MAX) {                             \
++                    WB_ADD(keep ? W_RDI2_OWN : W_RDI_OWN); \
++        if(!keep && wb_active)sf_note(b,site-b->read_ic_sites,5); \
+                     RDI_COUNT(hits);                                   \
+                     val = JS_DupValue(ctx, p->prop[offset].u.value);     \
+                     goto name ## _done;                                \
+@@ -34,6 +39,8 @@
+                 RDI_COUNT(shape_misses);                               \
+             }                                                           \
+         }                                                               \
++        WB_ADD(keep ? W_RDI2_FALLBACK : W_RDI_FALLBACK); \
++        if(!keep && wb_active)sf_note(b,site-b->read_ic_sites,6); \
+         RDI_COUNT(fallback);                                            \
+         atom = site->atom;                                              \
+         if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {            \
+@@ -52,12 +59,14 @@
+                             origin->class_id == JS_CLASS_OBJECT && !origin->is_exotic && \
+                             p->class_id == JS_CLASS_OBJECT && !p->is_exotic && \
+                             origin->shape->is_hashed && p->shape->is_hashed) \
+-                            v6_proto_update(ctx, site, origin->shape, p->shape, pr - p->prop); \
++                            (WB_ADD_EXPR(W_RDI2_PROTO_UPDATE), v6_proto_update(ctx, site, origin->shape, p->shape, pr - p->prop)); \
+                     }                                                  \
+                     else if (p->class_id != JS_CLASS_OBJECT || p->is_exotic) { RDI_REASON(special); } \
+                     else if (!p->shape->is_hashed) { RDI_REASON(unhashed); } \
+                     else {                                              \
+                         RDI_REASON(own_miss);                           \
++                        WB_ADD(keep ? W_RDI2_OWN_UPDATE : W_RDI_UPDATE); \
++        if(!keep && wb_active)sf_note(b,site-b->read_ic_sites,7); \
+                         rdi_update(ctx, site, p->shape, pr - p->prop RDI_DARG(d)); \
+                     }                                                   \
+                     break;                                              \
+--- a/read_ic_prepare.inc
++++ b/read_ic_prepare.inc
+@@ -26,6 +26,8 @@
+     }
+     linked = js_mallocz_rt(ctx->rt, total);
+     if (!linked) return 0; /* no pending-exception mutation, no retry */
++    b->sf_profile=sf_prof_get(ctx,b,count);
++    SFDecision sf_choice=sf_decide(ctx,b);
+     memcpy(linked, b->byte_code_buf, b->byte_code_len);
+     b->byte_code_buf = linked;
+     b->read_ic_sites = (ReadICSite *)(linked + code_size);
+@@ -39,7 +41,7 @@
+         /* The following instruction is still ordinary, not rewritten yet.
+            Both replacements preserve instruction lengths and branch entries. */
+         if ((op == OP_get_loc0 || op == OP_get_arg0) &&
+-            pos + 1 < b->byte_code_len && pc[1] == OP_get_field) {
++            pos + 1 < b->byte_code_len && pc[1] == OP_get_field && !sf_skip(&sf_choice,pos+1)) {
+             *pc = (op == OP_get_loc0) ? OP_v6_get_loc0 : OP_v6_get_arg0;
+         }
+         if (op == OP_get_field || op == OP_get_field2) {
+--- a/whitebox.inc
++++ b/whitebox.inc
+@@ -0,0 +1,95 @@
++#ifdef SF_DIAG
++#include "sf_profile.inc"
++#endif
++/* Diagnostic build only. No JS/IC objects are changed by these counters. */
++static const char *const wb_names[] = {
++#define FMT(f)
++#define DEF(id,size,pop,push,fmt) #id,
++#define def(id,size,pop,push,fmt)
++#include "quickjs-opcode.h"
++#undef def
++#undef DEF
++#undef FMT
++};
++_Static_assert(countof(wb_names)==OP_COUNT && OP_COUNT<=256, "runtime opcode names");
++enum {
++    W_ARG_PAIR, W_LOC_PAIR, W_ARG_ELIGIBLE, W_LOC_ELIGIBLE,
++    W_ARG_TRY, W_ARG_HIT, W_ARG_MISS, W_LOC_TRY, W_LOC_HIT, W_LOC_MISS,
++    W_RDI_ENTER, W_RDI_OWN, W_RDI_FALLBACK, W_RDI_UPDATE,
++    W_RDI2_ENTER, W_RDI2_OWN, W_RDI2_PROTO, W_RDI2_FALLBACK,
++    W_RDI2_OWN_UPDATE, W_RDI2_PROTO_UPDATE, W_COUNT
++};
++static const char *const wb_counter_names[W_COUNT] = {
++    "arg0_pair", "loc0_pair", "arg0_eligible_pair", "loc0_eligible_pair",
++    "arg0_fuse_attempt", "arg0_fuse_hit", "arg0_fuse_miss",
++    "loc0_fuse_attempt", "loc0_fuse_hit", "loc0_fuse_miss",
++    "rdi_enter", "rdi_own_hit", "rdi_fallback", "rdi_own_update",
++    "rdi2_enter", "rdi2_own_hit", "rdi2_proto_hit", "rdi2_fallback",
++    "rdi2_own_update", "rdi2_proto_update"
++};
++static uint64_t wb_op[256], wb_c[W_COUNT], wb_epoch;
++static int wb_active, wb_skip_drop, wb_last = -1, wb_penultimate = -1;
++#define WB_ADD_EXPR(k) (wb_active ? (void)wb_c[k]++ : (void)0)
++#define WB_ADD(k) do { if(wb_active) wb_c[k]++; } while(0)
++/* Called at a real bytecode dispatch; previous PC belongs to this C activation.
++   Entry/resume/exception restart resets it. Recursion has its own local state. */
++static force_inline int wb_dispatch(JSFunctionBytecode *b, const uint8_t *pc,
++                                    const uint8_t **prev, int *prev_op,
++                                    uint64_t *epoch)
++{
++    int op = *pc;
++    if (!wb_active) { *prev = NULL; return op; }
++    if (*epoch != wb_epoch) { *prev = NULL; *epoch = wb_epoch; }
++    if (wb_skip_drop) {
++        assert(op == OP_drop); wb_skip_drop = 0; *prev = NULL; return op;
++    }
++#ifdef SF_DIAG
++    if(op==OP_get_arg0||op==OP_get_loc0||op==OP_v6_get_arg0||op==OP_v6_get_loc0)sf_prefix(b,pc);
++#endif
++    wb_op[op]++; wb_penultimate = wb_last; wb_last = op;
++    int field = op == OP_get_field;
++#ifdef WB_SPARSE
++    field |= op == OP_get_field_rdi;
++#endif
++    if (field && *prev && pc == *prev + 1) {
++        if (*prev_op == OP_get_arg0 || *prev_op == OP_get_loc0) {
++            int local = *prev_op == OP_get_loc0;
++            wb_c[local ? W_LOC_PAIR : W_ARG_PAIR]++;
++            /* Frozen prepare's exact syntactic pair rule, in the final image.
++               Allocation/UINT32 size failure is checked separately on SPARSE. */
++            if (pc < b->byte_code_buf + b->byte_code_len)
++                wb_c[local ? W_LOC_ELIGIBLE : W_ARG_ELIGIBLE]++;
++        }
++    }
++    *prev = pc; *prev_op = op; return op;
++}
++void wb_begin(void)
++{
++    assert(!wb_active);
++    memset(wb_op, 0, sizeof(wb_op)); memset(wb_c, 0, sizeof(wb_c));
++#ifdef SF_DIAG
++    sf_reset();
++#endif
++    wb_epoch++; wb_skip_drop = 1; wb_last = wb_penultimate = -1; wb_active = 1;
++}
++void wb_end(void)
++{
++    assert(wb_active && !wb_skip_drop);
++    /* The end marker is a fixed own global binding, invoked as get_var/call0.
++       Exclude its two dispatched instructions, as well as begin's dropped result.
++       There are no measured getter/property operations in this marker plumbing. */
++    assert(wb_penultimate == OP_get_var && wb_last == OP_call0);
++    assert(wb_op[OP_get_var] && wb_op[OP_call0]);
++    wb_op[OP_get_var]--; wb_op[OP_call0]--; wb_active = 0;
++#ifdef SF_DIAG
++    sf_report();
++#endif
++    uint64_t total = 0; for(int i=0;i<256;i++) total += wb_op[i];
++    fprintf(stderr,"WB_COUNTS:{\"total_dispatch\":%llu,\"counters\":{",(unsigned long long)total);
++    for(int i=0;i<W_COUNT;i++) fprintf(stderr,"%s\"%s\":%llu",i?",":"",wb_counter_names[i],(unsigned long long)wb_c[i]);
++    fprintf(stderr,"},\"opcodes\":{"); int first = 1;
++    for(unsigned i=0;i<min_int(countof(wb_names),256);i++) if(wb_op[i]) {
++        fprintf(stderr,"%s\"%s\":%llu",first?"":",",wb_names[i],(unsigned long long)wb_op[i]); first=0;
++    }
++    fprintf(stderr,"},\"marker_dispatches_excluded\":3}\n");
++}
+--- a/sf_profile.inc
++++ b/sf_profile.inc
+@@ -0,0 +1,63 @@
++/* Diagnostic-only C records. No shape/value references, no JS GC ownership.
++   Nodes aggregate repeated compilations of the same static definition. */
++typedef struct SFRow {
++    uint32_t pc;
++    uint8_t kind, disabled;
++    uint64_t c[8]; /* prefix, try, hit, miss, handler, own, fallback, update */
++} SFRow;
++struct SFProfile {
++    uint64_t h1,h2;
++    int len,line,col,argc,locals,n;
++    char *name,*file;
++    SFRow *rows;
++    struct SFProfile *next;
++};
++static struct SFProfile *sf_profiles[4096];
++static uint64_t sf_profile_bytes,sf_profile_functions;
++static void sf_prefix(JSFunctionBytecode *b,const uint8_t *pc)
++{
++    if(!b->sf_profile||!b->read_ic_sites||pc+5>=b->byte_code_buf+b->byte_code_len)return;
++    if(pc[1]!=OP_get_field_rdi)return;
++    ReadICSite *s=(ReadICSite*)(pc+2+get_u32(pc+2));
++    uint32_t index=s-b->read_ic_sites;
++    assert(index<b->read_ic_count);
++    SFRow *r=&b->sf_profile->rows[index];
++    if(r->kind){assert(r->pc==(uint32_t)(pc+1-b->byte_code_buf));r->c[0]++;}
++}
++static void sf_note(JSFunctionBytecode *b,uint32_t index,unsigned event)
++{
++    if(!b->sf_profile)return;
++    assert(index<(unsigned)b->sf_profile->n && event<8);
++    SFRow*r=&b->sf_profile->rows[index];if(r->kind)r->c[event]++;
++}
++static void sf_fuse(JSFunctionBytecode*b,const uint8_t *pc,unsigned event)
++{
++    ReadICSite*s=(ReadICSite*)(pc+1+get_u32(pc+1));
++    sf_note(b,s-b->read_ic_sites,event);
++}
++static void sf_reset(void)
++{
++    for(int i=0;i<4096;i++)for(struct SFProfile*p=sf_profiles[i];p;p=p->next)
++        for(int j=0;j<p->n;j++)memset(p->rows[j].c,0,sizeof(p->rows[j].c));
++}
++static void sf_json(const char*s)
++{
++    fputc('"',stderr);for(const unsigned char*p=(const unsigned char*)s;*p;p++){
++        if(*p=='"'||*p=='\\'){fputc('\\',stderr);fputc(*p,stderr);}
++        else if(*p<32)fprintf(stderr,"\\u%04x",*p);else fputc(*p,stderr);
++    }fputc('"',stderr);
++}
++static void sf_report(void)
++{
++    fprintf(stderr,"SF_PROFILE:{\"schema\":1,\"C_bytes_requested\":%llu,\"function_records\":%llu,\"sites\":[",(unsigned long long)sf_profile_bytes,(unsigned long long)sf_profile_functions);
++    unsigned k=0;
++    for(int i=0;i<4096;i++)for(struct SFProfile*p=sf_profiles[i];p;p=p->next)for(int j=0;j<p->n;j++){
++        SFRow*r=&p->rows[j];if(!r->kind||(!r->c[0]&&!r->c[4]))continue;
++        fprintf(stderr,"%s{\"function_id\":\"%016llx%016llx\",\"function\":",k++?",":"",(unsigned long long)p->h1,(unsigned long long)p->h2);sf_json(p->name);
++        fprintf(stderr,",\"file\":");sf_json(p->file);
++        fprintf(stderr,",\"line\":%d,\"column\":%d,\"bytecode_len\":%d,\"argc\":%d,\"locals\":%d,\"read_pc\":%u,\"kind\":%u,\"disabled\":%u,\"prefix_entries\":%llu,\"attempts\":%llu,\"hits\":%llu,\"misses\":%llu,\"handler\":%llu,\"own\":%llu,\"fallback\":%llu,\"updates\":%llu}",
++            p->line,p->col,p->len,p->argc,p->locals,r->pc,r->kind,r->disabled,
++            (unsigned long long)r->c[0],(unsigned long long)r->c[1],(unsigned long long)r->c[2],(unsigned long long)r->c[3],
++            (unsigned long long)r->c[4],(unsigned long long)r->c[5],(unsigned long long)r->c[6],(unsigned long long)r->c[7]);
++    }fprintf(stderr,"]}\n");
++}
+--- a/selected_sites.h
++++ b/selected_sites.h
+@@ -0,0 +1,18 @@
++/* Offline profile policy: >=1024 attempts, <5% hits. No runtime training. */
++typedef struct SFSelected {uint32_t len;uint64_t a,b;uint32_t pc;}SFSelected;
++#define SF_SELECTED_COUNT 13
++static const SFSelected sf_selected[] = {
++{11,UINT64_C(0xab1d6581ce9c6f88),UINT64_C(0x04feaca0f5fb1659),3},
++{11,UINT64_C(0xcf5fa7e3c1f87ac0),UINT64_C(0x42a6bdb765cf82ad),3},
++{16,UINT64_C(0x6eee09ffa8b620fd),UINT64_C(0x6f52a272e17a4552),9},
++{22,UINT64_C(0xa82357af928bb9d7),UINT64_C(0xef4e4a997d9955c4),6},
++{43,UINT64_C(0xbc30bf2138e9d67b),UINT64_C(0x1648a61d6edaea7e),13},
++{46,UINT64_C(0x8b0abaf4edaf200f),UINT64_C(0x3f30b234a9c4cb48),33},
++{77,UINT64_C(0x1b2673b869ada617),UINT64_C(0xb006541dd9e258cc),65},
++{85,UINT64_C(0x361bec40347e4de4),UINT64_C(0x5cd044d6ca3a3aa9),14},
++{102,UINT64_C(0xb519d2a70341a5f3),UINT64_C(0x5f532db32936bcda),21},
++{102,UINT64_C(0xb519d2a70341a5f3),UINT64_C(0x5f532db32936bcda),51},
++{157,UINT64_C(0xb9a38798b1cf3f76),UINT64_C(0x69da38d66cf8ac13),27},
++{157,UINT64_C(0xb9a38798b1cf3f76),UINT64_C(0x69da38d66cf8ac13),57},
++{157,UINT64_C(0xb9a38798b1cf3f76),UINT64_C(0x69da38d66cf8ac13),89},
++};
+--- a/selective_prepare.inc
++++ b/selective_prepare.inc
+@@ -0,0 +1,112 @@
++/* Cold preparation only. Fingerprint original finalized bytecode, never the
++   prepared image. Atoms are encoded by UTF-16 contents, not runtime atom IDs.
++   The two fixed 64-bit hashes form a non-address 128-bit profile identifier. */
++typedef struct SFId { uint64_t a,b; } SFId;
++static void sf_byte(SFId*h,uint8_t x)
++{
++    h->a=(h->a^x)*UINT64_C(1099511628211);
++    h->b=(h->b^x)*UINT64_C(14029467366897019727);
++}
++static void sf_u32(SFId*h,uint32_t x){for(int i=0;i<4;i++){sf_byte(h,x);x>>=8;}}
++static void sf_bytes(SFId*h,const char*p,size_t n){sf_u32(h,n);for(size_t i=0;i<n;i++)sf_byte(h,(uint8_t)p[i]);}
++static void sf_atom(JSContext*ctx,SFId*h,JSAtom atom,int basename)
++{
++    if(__JS_AtomIsTaggedInt(atom)){sf_u32(h,1);sf_u32(h,__JS_AtomToUInt32(atom));return;}
++    if(atom==JS_ATOM_NULL){sf_u32(h,0);return;}
++    JSAtomStruct*s=ctx->rt->atom_array[atom];uint32_t start=0;
++    if(basename)for(uint32_t i=0;i<s->len;i++){int c=string_get(s,i);if(c=='/'||c=='\\')start=i+1;}
++    sf_u32(h,2+s->atom_type);sf_u32(h,s->len-start);
++    for(uint32_t i=start;i<s->len;i++){unsigned c=string_get(s,i);sf_byte(h,c);sf_byte(h,c>>8);}
++}
++static void sf_source(SFId*h,JSFunctionBytecode*b)
++{
++    if(b->has_debug&&b->debug.source)sf_bytes(h,b->debug.source,b->debug.source_len);
++    else sf_u32(h,0);
++}
++static SFId sf_identity(JSContext*ctx,JSFunctionBytecode*b)
++{
++    SFId h={UINT64_C(14695981039346656037),UINT64_C(7809847782465536322)};
++    int col=0,line=find_line_num(ctx,b,0,&col);
++    sf_u32(&h,1);sf_u32(&h,b->byte_code_len);sf_u32(&h,b->arg_count);sf_u32(&h,b->var_count);
++    sf_u32(&h,b->stack_size);sf_u32(&h,b->func_kind);sf_u32(&h,b->js_mode);sf_u32(&h,line);sf_u32(&h,col);
++    sf_atom(ctx,&h,b->func_name,0);if(b->has_debug)sf_atom(ctx,&h,b->debug.filename,1);else sf_u32(&h,0);
++    sf_source(&h,b);
++    for(int i=0;i<b->closure_var_count;i++)sf_atom(ctx,&h,b->closure_var[i].var_name,0);
++    if(b->vardefs)for(int i=0;i<b->arg_count+b->var_count;i++)sf_atom(ctx,&h,b->vardefs[i].var_name,0);
++    for(int pos=0;pos<b->byte_code_len;){
++        int op=b->byte_code_buf[pos];const JSOpCode*oi=&short_opcode_info(op);
++        assert(oi->size&&pos+oi->size<=b->byte_code_len);sf_byte(&h,op);
++        int atom=oi->fmt==OP_FMT_atom||oi->fmt==OP_FMT_atom_u8||oi->fmt==OP_FMT_atom_u16||oi->fmt==OP_FMT_atom_label_u8||oi->fmt==OP_FMT_atom_label_u16;
++        int first=1;if(atom){sf_atom(ctx,&h,get_u32(b->byte_code_buf+pos+1),0);first=5;}
++        for(int j=first;j<oi->size;j++)sf_byte(&h,b->byte_code_buf[pos+j]);
++        pos+=oi->size;
++    }
++    sf_u32(&h,b->cpool_count);
++    for(int i=0;i<b->cpool_count;i++){
++        JSValue v=b->cpool[i];int tag=JS_VALUE_GET_TAG(v);sf_u32(&h,tag);
++        if(tag==JS_TAG_STRING){JSString*s=JS_VALUE_GET_STRING(v);sf_u32(&h,s->len);for(int j=0;j<s->len;j++){unsigned c=string_get(s,j);sf_byte(&h,c);sf_byte(&h,c>>8);}}
++        else if(tag==JS_TAG_INT)sf_u32(&h,JS_VALUE_GET_INT(v));
++        else if(JS_TAG_IS_FLOAT64(tag)){double x=JS_VALUE_GET_FLOAT64(v);uint64_t u;memcpy(&u,&x,8);for(int j=0;j<8;j++){sf_byte(&h,u);u>>=8;}}
++        else if(tag==JS_TAG_FUNCTION_BYTECODE){JSFunctionBytecode*c=JS_VALUE_GET_PTR(v);sf_atom(ctx,&h,c->func_name,0);sf_source(&h,c);sf_u32(&h,c->byte_code_len);}
++        /* Other constant kinds remain distinguished by original source + tag.
++           This selects an optional optimization; it never authorizes a JS read. */
++    }
++    return h;
++}
++#ifdef SF_SELECTIVE
++#include "selected_sites.h"
++typedef struct SFDecision{uint32_t begin,end;}SFDecision;
++static SFDecision sf_decide(JSContext*ctx,JSFunctionBytecode*b)
++{
++    SFDecision d={0,0};uint32_t lo=0,hi=SF_SELECTED_COUNT;
++    while(lo<hi){uint32_t m=(lo+hi)/2;if(sf_selected[m].len<(uint32_t)b->byte_code_len)lo=m+1;else hi=m;}
++    uint32_t first=lo;while(hi<SF_SELECTED_COUNT&&sf_selected[hi].len==(uint32_t)b->byte_code_len)hi++;
++    if(first==hi)return d; /* No matching length: no fingerprint work. */
++    SFId h=sf_identity(ctx,b);
++    for(uint32_t i=first;i<hi;i++)if(sf_selected[i].a==h.a&&sf_selected[i].b==h.b){
++        d.begin=i;do{i++;}while(i<hi&&sf_selected[i].a==h.a&&sf_selected[i].b==h.b);d.end=i;break;
++    }
++    return d;
++}
++static int sf_skip(SFDecision*d,uint32_t pc)
++{
++    uint32_t lo=d->begin,hi=d->end;
++    while(lo<hi){uint32_t m=(lo+hi)/2;if(sf_selected[m].pc<pc)lo=m+1;else hi=m;}
++    return lo<d->end&&sf_selected[lo].pc==pc;
++}
++#endif
++#ifdef SF_DIAG
++static struct SFProfile*sf_prof_get(JSContext*ctx,JSFunctionBytecode*b,int n)
++{
++    int candidates=0,prev=-1,last=-2;
++    for(int pos=0;pos<b->byte_code_len;){int op=b->byte_code_buf[pos];if(op==OP_get_field&&last==pos-1&&(prev==OP_get_arg0||prev==OP_get_loc0))candidates++;last=pos;prev=op;pos+=short_opcode_info(op).size;}
++    if(!candidates)return NULL;
++    SFId h=sf_identity(ctx,b);unsigned bucket=(h.a^h.b)&4095;struct SFProfile*p;
++    for(p=sf_profiles[bucket];p;p=p->next)if(p->h1==h.a&&p->h2==h.b){assert(p->n==n&&p->len==b->byte_code_len);return p;}
++    p=calloc(1,sizeof(*p));assert(p);p->rows=calloc(n,sizeof(*p->rows));assert(p->rows);
++    p->h1=h.a;p->h2=h.b;p->n=n;p->len=b->byte_code_len;p->argc=b->arg_count;p->locals=b->var_count;
++    char tmp[1024];p->name=strdup(JS_AtomGetStr(ctx,tmp,sizeof(tmp),b->func_name));assert(p->name);
++    const char*file=b->has_debug?JS_AtomGetStr(ctx,tmp,sizeof(tmp),b->debug.filename):"";
++    const char*slash=strrchr(file,'/');p->file=strdup(slash?slash+1:file);assert(p->file);
++    p->line=find_line_num(ctx,b,0,&p->col);
++#ifdef SF_SELECTIVE
++    SFDecision decision=sf_decide(ctx,b);
++#endif
++    prev=-1;last=-2;int index=0;
++    for(int pos=0;pos<b->byte_code_len;){int op=b->byte_code_buf[pos];
++        if(op==OP_get_field||op==OP_get_field2){
++            if(op==OP_get_field&&last==pos-1&&(prev==OP_get_arg0||prev==OP_get_loc0)){
++                SFRow*r=&p->rows[index];r->pc=pos;r->kind=prev==OP_get_arg0?1:2;
++#ifdef SF_ALL_DISABLED
++                r->disabled=1;
++#elif defined(SF_SELECTIVE)
++                r->disabled=sf_skip(&decision,pos);
++#endif
++            }index++;
++        }last=pos;prev=op;pos+=short_opcode_info(op).size;
++    }
++    p->next=sf_profiles[bucket];sf_profiles[bucket]=p;sf_profile_functions++;
++    sf_profile_bytes+=sizeof(*p)+n*sizeof(*p->rows)+strlen(p->name)+strlen(p->file)+2;
++    return p;
++}
++#endif
+--- a/bytecode_snapshot.inc
++++ b/bytecode_snapshot.inc
+@@ -0,0 +1,176 @@
++/* Inspection build only. Read live execution buffers after the selected script
++ * returns. No DUMP_BYTECODE, opcode/layout changes, or interpreter counters. */
++static const char *const bc_opcode_names[] = {
++#define FMT(f)
++#define DEF(id, size, n_pop, n_push, f) #id,
++#include "quickjs-opcode.h"
++#undef DEF
++#undef FMT
++};
++static const char *const bc_format_names[] = {
++#define FMT(f) #f,
++#define DEF(id, size, n_pop, n_push, f)
++#include "quickjs-opcode.h"
++#undef DEF
++#undef FMT
++};
++_Static_assert(countof(bc_opcode_names) == countof(opcode_info), "opcode names");
++
++static void bc_string(FILE *out, const char *s)
++{
++    const unsigned char *p = (const unsigned char *)s;
++    fputc('"', out);
++    for (; *p; p++) {
++        if (*p == '"' || *p == '\\') { fputc('\\', out); fputc(*p, out); }
++        else if (*p < 32) fprintf(out, "\\u%04x", *p);
++        else fputc(*p, out);
++    }
++    fputc('"', out);
++}
++
++static void bc_atom(FILE *out, JSContext *ctx, JSAtom atom)
++{
++    const char *s = JS_AtomToCString(ctx, atom);
++    bc_string(out, s ? s : "<atom unavailable>");
++    if (s) JS_FreeCString(ctx, s);
++}
++
++#ifdef BC_METHOD
++static void bc_shape(FILE *out, JSShape *shape)
++{
++    if (!shape) { fputs("null", out); return; }
++    fprintf(out, "{\"is_hashed\":%s,\"prop_count\":%u}",
++            shape->is_hashed ? "true" : "false", shape->prop_count);
++}
++#endif
++
++static void bc_function(FILE *out, JSContext *ctx, JSFunctionBytecode *b,
++                        unsigned id, int parent)
++{
++    fprintf(out, "{\"id\":%u,\"parent\":%d,\"function\":", id, parent);
++    bc_atom(out, ctx, b->func_name);
++    fprintf(out, ",\"byte_code_len\":%d,\"arg_count\":%u,\"var_count\":%u,"
++                 "\"stack_size\":%u", b->byte_code_len, b->arg_count,
++                 b->var_count, b->stack_size);
++#ifdef BC_METHOD
++    fprintf(out, ",\"ic_ready\":%s,\"ic_count\":%u,\"ctor_count\":%u",
++            b->read_ic_ready ? "true" : "false", b->read_ic_count, b->four_count);
++#else
++    fputs(",\"ic_ready\":null,\"ic_count\":0,\"ctor_count\":0", out);
++#endif
++    fputs(",\"opcodes\":[", out);
++    for (int pos = 0; pos < b->byte_code_len;) {
++        int op = b->byte_code_buf[pos], index = op;
++        assert(op < OP_COUNT);
++        const JSOpCode *oi = &short_opcode_info(op);
++        assert(oi->size && pos + oi->size <= b->byte_code_len);
++#if SHORT_OPCODES
++        if (op >= OP_TEMP_START) index += OP_TEMP_END - OP_TEMP_START;
++#endif
++        if (pos) fputc(',', out);
++        fprintf(out, "{\"pc\":%d,\"name\":", pos);
++        bc_string(out, bc_opcode_names[index]);
++        fprintf(out, ",\"size\":%u,\"pop\":%u,\"push\":%u,\"format\":",
++                oi->size, oi->n_pop, oi->n_push);
++        bc_string(out, bc_format_names[oi->fmt]);
++        fputs(",\"raw\":\"", out);
++        for (int i = 0; i < oi->size; i++) fprintf(out, "%02x", b->byte_code_buf[pos+i]);
++        fputc('"', out);
++        switch (oi->fmt) {
++        case OP_FMT_atom: case OP_FMT_atom_u8: case OP_FMT_atom_u16:
++        case OP_FMT_atom_label_u8: case OP_FMT_atom_label_u16:
++            fputs(",\"atom\":", out);
++            bc_atom(out, ctx, get_u32(b->byte_code_buf+pos+1));
++            break;
++        default: break;
++        }
++        JSAtom binding = JS_ATOM_NULL;
++        unsigned slot = 0;
++        switch (oi->fmt) {
++        case OP_FMT_var_ref:
++            slot = get_u16(b->byte_code_buf+pos+1);
++            if (slot < b->closure_var_count) binding = b->closure_var[slot].var_name;
++            break;
++        case OP_FMT_none_var_ref:
++            slot = (op - OP_get_var_ref0) % 4;
++            if (slot < b->closure_var_count) binding = b->closure_var[slot].var_name;
++            break;
++        case OP_FMT_loc8: case OP_FMT_loc: case OP_FMT_none_loc:
++            slot = oi->fmt == OP_FMT_loc8 ? b->byte_code_buf[pos+1] :
++                   oi->fmt == OP_FMT_loc ? get_u16(b->byte_code_buf+pos+1) : (op-OP_get_loc0)%4;
++            if (b->vardefs && slot < b->var_count) binding = b->vardefs[b->arg_count+slot].var_name;
++            break;
++        case OP_FMT_arg: case OP_FMT_none_arg:
++            slot = oi->fmt == OP_FMT_arg ? get_u16(b->byte_code_buf+pos+1) : (op-OP_get_arg0)%4;
++            if (b->vardefs && slot < b->arg_count) binding = b->vardefs[slot].var_name;
++            break;
++        default: break;
++        }
++        if (binding) {
++            fputs(",\"binding\":", out); bc_atom(out, ctx, binding);
++        }
++#ifdef BC_METHOD
++        if (op == OP_get_field_rdi || op == OP_get_field2_rdi || op == OP_put_field_shared) {
++            uint32_t delta = get_u32(b->byte_code_buf+pos+1);
++            ReadICSite *site = (ReadICSite *)(b->byte_code_buf+pos+1+delta);
++            assert(site >= b->read_ic_sites && site < b->read_ic_sites+b->read_ic_count);
++            fprintf(out, ",\"site_index\":%u,\"delta\":%u,\"atom\":",
++                    (unsigned)(site-b->read_ic_sites), delta);
++            bc_atom(out, ctx, site->atom);
++        } else if (op == OP_four_ctor) {
++            unsigned i = get_u16(b->byte_code_buf+pos+1);
++            assert(i < b->four_count);
++            fprintf(out, ",\"constructor_index\":%u,\"argc\":%u", i, b->four_sites[i].argc);
++        }
++#endif
++        fputc('}', out);
++        pos += oi->size;
++    }
++    fputs("],\"read_sites\":[", out);
++#ifdef BC_METHOD
++    for (unsigned i = 0; i < b->read_ic_count; i++) {
++        ReadICSite *s = &b->read_ic_sites[i];
++        if (i) fputc(',', out);
++        fprintf(out, "{\"index\":%u,\"atom\":", i); bc_atom(out, ctx, s->atom);
++        fprintf(out, ",\"offset\":%u,\"shape\":", s->prop_offset); bc_shape(out, s->shape);
++        fputs(",\"holder_shape\":", out); bc_shape(out, s->holder_shape);
++        fputc('}', out);
++    }
++#endif
++    fputs("],\"constructor_sites\":[", out);
++#ifdef BC_METHOD
++    for (unsigned i = 0; i < b->four_count; i++) {
++        FourSite *s = &b->four_sites[i];
++        if (i) fputc(',', out);
++        fprintf(out, "{\"index\":%u,\"pc\":%u,\"argc\":%u,\"positive_plan\":%s,"
++                     "\"negative_target\":%s}", i, s->pc, s->argc,
++                s->plan ? "true" : "false", JS_IsObject(s->negative) ? "true" : "false");
++    }
++#endif
++    fputs("]}\n", out);
++}
++
++static void bc_walk(FILE *out, JSContext *ctx, JSFunctionBytecode *b,
++                    int parent, unsigned *next)
++{
++    unsigned id = (*next)++;
++    bc_function(out, ctx, b, id, parent);
++    for (int i = 0; i < b->cpool_count; i++) {
++        JSValueConst value = b->cpool[i];
++        if (JS_VALUE_GET_TAG(value) == JS_TAG_FUNCTION_BYTECODE)
++            bc_walk(out, ctx, JS_VALUE_GET_PTR(value), id, next);
++    }
++}
++
++static int bc_after_script(JSContext *ctx, JSValueConst root)
++{
++    const char *path = getenv("QJS_INSPECT_OUTPUT");
++    if (!path || JS_VALUE_GET_TAG(root) != JS_TAG_FUNCTION_BYTECODE) return -1;
++    FILE *out = fopen(path, "w");
++    if (!out) return -1;
++    unsigned next = 0;
++    bc_walk(out, ctx, JS_VALUE_GET_PTR(root), -1, &next);
++    int failed = ferror(out);
++    if (fclose(out)) failed = 1;
++    return failed ? -1 : 0;
++}

@@ -1,0 +1,14 @@
+{
+  "label": "SPARSE_NO_FUSE",
+  "mode": "counts",
+  "command": [
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SPARSE_NO_FUSE.counts/qjs",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/diagnostic_scripts/sunspider/bitops-bitwise-and.js"
+  ],
+  "binary_sha256": "c480f6e8dd3f2e03e964aaf4fa93e9b53eac4d84e9e2e6ce1f523789d3db2007",
+  "script_sha256": "7c8a94711878019df0be7d82e1e9ea490827bc345eaa2bd92b0b06f37eaf328f",
+  "exit_code": 0,
+  "stdout": "TEB_RESULT:{\"benchmark\":\"SunSpider\",\"case\":\"bitops-bitwise-and\",\"mode\":\"MAIN_MONOTONIC_V1\",\"phase\":\"measure\",\"N\":256,\"checksum\":\"0\",\"correctness\":\"PASS\",\"timer\":\"benchNow\",\"start_ms\":1496693301.097154,\"stop_ms\":1496697083.976043,\"elapsed_ms\":3782.8788890838623,\"elapsed_per_call_ms\":14.776870660483837,\"warmup_calls\":0}\n",
+  "stderr": "SF_PROFILE:{\"schema\":1,\"C_bytes_requested\":749,\"function_records\":1,\"sites\":[]}\nWB_COUNTS:{\"total_dispatch\":1843207686,\"counters\":{\"arg0_pair\":0,\"loc0_pair\":0,\"arg0_eligible_pair\":0,\"loc0_eligible_pair\":0,\"arg0_fuse_attempt\":0,\"arg0_fuse_hit\":0,\"arg0_fuse_miss\":0,\"loc0_fuse_attempt\":0,\"loc0_fuse_hit\":0,\"loc0_fuse_miss\":0,\"rdi_enter\":0,\"rdi_own_hit\":0,\"rdi_fallback\":0,\"rdi_own_update\":0,\"rdi2_enter\":0,\"rdi2_own_hit\":0,\"rdi2_proto_hit\":0,\"rdi2_fallback\":0,\"rdi2_own_update\":0,\"rdi2_proto_update\":0},\"opcodes\":{\"push_i32\":153600256,\"drop\":153600256,\"dup\":153600256,\"tail_call\":256,\"get_var\":153600512,\"put_var\":153600256,\"inc_loc\":153600256,\"lt\":153600513,\"neq\":256,\"and\":153600000,\"push_0\":513,\"push_const8\":256,\"get_loc0\":307200256,\"get_loc1\":769,\"get_loc2\":513,\"put_loc0\":256,\"put_loc1\":256,\"put_loc2\":257,\"put_loc3\":256,\"get_arg0\":256,\"if_false8\":153600769,\"goto8\":153600256,\"call0\":256},\"marker_dispatches_excluded\":3}\n",
+  "wall_ms": 3789.4893349148333
+}

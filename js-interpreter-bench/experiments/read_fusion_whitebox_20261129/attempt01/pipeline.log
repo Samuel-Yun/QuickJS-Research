@@ -1,0 +1,28 @@
+STAGE ['build.py', '--modes', 'release', 'counts']
+BUILD_EXISTS A release
+BUILD_EXISTS SPARSE release
+BUILD_EXISTS SPARSE_NO_FUSE release
+BUILD_EXISTS A counts
+BUILD_EXISTS SPARSE counts
+Traceback (most recent call last):
+  File "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/build.py", line 82, in <module>
+    if __name__=='__main__':main()
+                            ~~~~^^
+  File "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/build.py", line 81, in main
+    for label in args.labels:build(label,mode)
+                             ~~~~~^^^^^^^^^^^^
+  File "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/build.py", line 64, in build
+    work=out/'work'/f'{label}.{mode}';work.mkdir(parents=True,exist_ok=False)
+                                      ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/pathlib/__init__.py", line 1012, in mkdir
+    os.mkdir(self, mode)
+    ~~~~~~~~^^^^^^^^^^^^
+FileExistsError: [Errno 17] File exists: '/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/builds/work/SPARSE_NO_FUSE.counts'
+Traceback (most recent call last):
+  File "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/pipeline.py", line 10, in <module>
+    if __name__=='__main__':main()
+                            ~~~~^^
+  File "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/pipeline.py", line 8, in main
+    assert not r.returncode,cmd
+           ^^^^^^^^^^^^^^^^
+AssertionError: ['build.py', '--modes', 'release', 'counts']

@@ -1,0 +1,108 @@
+函数 [2] stableLoop  parent=1  args=3 locals=3 bytes=46
+offset  opcode                     操作数
+------------------------------------------------------------------------
+000000  push_0                     0
+000001  put_loc1                    (sum)
+000002  push_0                     0
+000003  put_loc2                    (i)
+000004  get_loc2                    (i)
+000005  get_arg1                    (iterations)
+000006  lt                         
+000007  if_false8                  ->44
+000009  get_arg0                    (sequence)
+000010  get_loc2                    (i)
+000011  push_i16                   32767
+000014  and                        
+000015  get_loc2                    (i)
+000016  get_arg2                    (split)
+000017  gte                        
+000018  if_false8                  ->27
+000020  push_i32                   32768
+000025  goto8                      ->28
+000027  push_0                     0
+000028  or                         
+000029  get_array_el               
+000030  put_loc0                    (obj)
+000031  get_loc1                    (sum)
+000032  v6_get_loc0                
+000033  get_field_rdi              x  IC[0] delta=14
+000038  add                        
+000039  put_loc1                    (sum)
+000040  inc_loc                    2 (i)
+000042  goto8                      ->4
+000044  get_loc1                    (sum)
+000045  return                     
+  IC[0] x: 自有字段, offset=0
+
+函数 [3] alternatingLoop  parent=1  args=3 locals=3 bytes=46
+offset  opcode                     操作数
+------------------------------------------------------------------------
+000000  push_0                     0
+000001  put_loc1                    (sum)
+000002  push_0                     0
+000003  put_loc2                    (i)
+000004  get_loc2                    (i)
+000005  get_arg1                    (iterations)
+000006  lt                         
+000007  if_false8                  ->44
+000009  get_arg0                    (sequence)
+000010  get_loc2                    (i)
+000011  push_i16                   32767
+000014  and                        
+000015  get_loc2                    (i)
+000016  get_arg2                    (split)
+000017  gte                        
+000018  if_false8                  ->27
+000020  push_i32                   32768
+000025  goto8                      ->28
+000027  push_0                     0
+000028  or                         
+000029  get_array_el               
+000030  put_loc0                    (obj)
+000031  get_loc1                    (sum)
+000032  v6_get_loc0                
+000033  get_field_rdi              x  IC[0] delta=14
+000038  add                        
+000039  put_loc1                    (sum)
+000040  inc_loc                    2 (i)
+000042  goto8                      ->4
+000044  get_loc1                    (sum)
+000045  return                     
+  IC[0] x: 自有字段, offset=0
+
+函数 [4] phasedLoop  parent=1  args=3 locals=3 bytes=46
+offset  opcode                     操作数
+------------------------------------------------------------------------
+000000  push_0                     0
+000001  put_loc1                    (sum)
+000002  push_0                     0
+000003  put_loc2                    (i)
+000004  get_loc2                    (i)
+000005  get_arg1                    (iterations)
+000006  lt                         
+000007  if_false8                  ->44
+000009  get_arg0                    (sequence)
+000010  get_loc2                    (i)
+000011  push_i16                   32767
+000014  and                        
+000015  get_loc2                    (i)
+000016  get_arg2                    (split)
+000017  gte                        
+000018  if_false8                  ->27
+000020  push_i32                   32768
+000025  goto8                      ->28
+000027  push_0                     0
+000028  or                         
+000029  get_array_el               
+000030  put_loc0                    (obj)
+000031  get_loc1                    (sum)
+000032  v6_get_loc0                
+000033  get_field_rdi              x  IC[0] delta=14
+000038  add                        
+000039  put_loc1                    (sum)
+000040  inc_loc                    2 (i)
+000042  goto8                      ->4
+000044  get_loc1                    (sum)
+000045  return                     
+  IC[0] x: 自有字段, offset=0
+

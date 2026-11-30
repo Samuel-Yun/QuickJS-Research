@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/validate.py", line 74, in <module>
+    if __name__=='__main__':main()
+                            ~~~~^^
+  File "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/validate.py", line 36, in main
+    r=capture(label,script,out/f'{name}.{label}.json','counts',snapshot=True)
+  File "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/common.py", line 52, in capture
+    assert not r.returncode, (out, r.returncode, r.stderr[-3000:])
+           ^^^^^^^^^^^^^^^^
+AssertionError: (PosixPath('/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_fusion_whitebox_20261129/attempt01/validation01/stable_arg.A.json'), -6, "qjs: whitebox.inc:38: wb_dispatch: Assertion `op == OP_drop' failed.\n")

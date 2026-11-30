@@ -1,0 +1,33 @@
+{
+  "case": "crypto-aes",
+  "N": 128,
+  "SPARSE_total_dispatch": 709309439,
+  "NO_FUSE_total_dispatch": 709312310,
+  "delta": 2871,
+  "fusion_attempts": 0,
+  "source_nonce_line": 190,
+  "source_escape_lines": [
+    289,
+    290,
+    293,
+    294
+  ],
+  "source": "on_demand_ctor_cache/tests/sunspider/crypto-aes.js",
+  "inference": "Original Date-based nonce changes data-dependent paths / escape work; not attributed to fusion. No workload edits.",
+  "opcode_deltas": {
+    "add": 198,
+    "call_method": 198,
+    "get_arg0": 198,
+    "get_field2_rdi": 297,
+    "get_var": 99,
+    "goto8": 396,
+    "push_0": 99,
+    "push_1": 99,
+    "push_atom_value": 198,
+    "push_i16": 396,
+    "push_minus1": 99,
+    "return": 99,
+    "tail_call_method": 99,
+    "xor": 396
+  }
+}

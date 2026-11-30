@@ -1,0 +1,34 @@
+函数 [1] readSecond  parent=0  args=2 locals=0 bytes=7
+offset  opcode                     操作数
+------------------------------------------------------------------------
+000000  get_arg1                    (o)
+000001  get_field_rdi              x  IC[0] delta=6
+000006  return                     
+  IC[0] x: 自有字段, offset=0
+
+函数 [2] readLocal  parent=0  args=1 locals=2 bytes=13
+offset  opcode                     操作数
+------------------------------------------------------------------------
+000000  get_arg0                    (o)
+000001  put_loc0                    (obj)
+000002  push_0                     0
+000003  put_loc1                    (bias)
+000004  v6_get_loc0                
+000005  get_field_rdi              x  IC[0] delta=10
+000010  get_loc1                    (bias)
+000011  add                        
+000012  return                     
+  IC[0] x: 自有字段, offset=0
+
+函数 [3] branchRead  parent=0  args=3 locals=0 bytes=13
+offset  opcode                     操作数
+------------------------------------------------------------------------
+000000  get_arg2                    (flag)
+000001  if_false8                  ->6
+000003  get_arg1                    (b)
+000004  goto8                      ->7
+000006  v6_get_arg0                
+000007  get_field_rdi              x  IC[0] delta=8
+000012  return                     
+  IC[0] x: 自有字段, offset=0
+

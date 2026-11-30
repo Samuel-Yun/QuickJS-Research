@@ -1,0 +1,14 @@
+{
+  "label": "SELECTIVE_FUSE",
+  "mode": "counts",
+  "command": [
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/builds/work/SELECTIVE_FUSE.counts/qjs",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/selective_fuse_20261129/attempt01/diagnostic_scripts/octane/CodeLoad.Closure.js"
+  ],
+  "binary_sha256": "1a19282e7a27d7b9e5add23b232089add23dcae97a9312857fe330d651cdb9cb",
+  "script_sha256": "f99559a0e32196597308bb4c2d1458782e0c36615bafd2ab83833c1b3e5ede2d",
+  "exit_code": 0,
+  "stdout": "OCTANE_IC_RESULT:{\"case\":\"CodeLoad.CodeLoadClosure\",\"N\":4096,\"mode\":\"USE_IC_OCTANE_FIRST_CALL_INCLUSIVE_V1\",\"phase\":\"measure\",\"start_ms\":1496738597.767769,\"stop_ms\":1496740686.598544,\"elapsed_ms\":2088.830774784088,\"elapsed_per_Run_ms\":0.5099684508750215,\"checksum\":null,\"extra_validation_calls\":0,\"run_source\":null,\"correctness\":\"PASS\",\"warmup_calls\":0}\n",
+  "stderr": "SF_PROFILE:{\"schema\":1,\"C_bytes_requested\":1552729,\"function_records\":4116,\"sites\":[]}\nWB_COUNTS:{\"total_dispatch\":2379938,\"counters\":{\"arg0_pair\":0,\"loc0_pair\":0,\"arg0_eligible_pair\":0,\"loc0_eligible_pair\":0,\"arg0_fuse_attempt\":0,\"arg0_fuse_hit\":0,\"arg0_fuse_miss\":0,\"loc0_fuse_attempt\":0,\"loc0_fuse_hit\":0,\"loc0_fuse_miss\":0,\"rdi_enter\":12288,\"rdi_own_hit\":0,\"rdi_fallback\":12288,\"rdi_own_update\":8192,\"rdi2_enter\":45056,\"rdi2_own_hit\":0,\"rdi2_proto_hit\":0,\"rdi2_fallback\":45056,\"rdi2_own_update\":8192,\"rdi2_proto_update\":0},\"opcodes\":{\"push_i32\":16384,\"push_atom_value\":45056,\"null\":4096,\"push_this\":4096,\"object\":4096,\"drop\":16384,\"dup\":28672,\"insert2\":208896,\"call_method\":36864,\"tail_call_method\":8192,\"return\":20480,\"return_undef\":12288,\"get_var\":307200,\"put_var\":16384,\"put_field\":204800,\"get_array_el\":15274,\"if_false\":8192,\"post_inc\":4096,\"inc_loc\":19370,\"lnot\":20480,\"typeof\":4096,\"mul\":4096,\"div\":4096,\"add\":91988,\"shl\":39850,\"sar\":19370,\"shr\":8192,\"lt\":23467,\"eq\":16384,\"neq\":4096,\"and\":28672,\"xor\":39850,\"push_0\":24578,\"push_1\":1,\"push_2\":1,\"push_3\":8193,\"push_4\":1,\"push_5\":4097,\"push_6\":15275,\"push_7\":1,\"push_i8\":48162,\"push_i16\":3968,\"push_const8\":45056,\"fclosure8\":172032,\"push_empty_string\":8192,\"get_loc8\":8194,\"put_loc8\":1,\"get_loc0\":90878,\"get_loc1\":42836,\"get_loc2\":4096,\"get_loc3\":4096,\"put_loc0\":252842,\"put_loc1\":12288,\"put_loc2\":4096,\"set_loc0\":55124,\"set_loc1\":4096,\"get_arg0\":31658,\"get_arg1\":27562,\"get_var_ref0\":28672,\"set_var_ref0\":24576,\"get_length\":4096,\"if_false8\":39851,\"if_true8\":16384,\"goto8\":19370,\"call0\":16384,\"call1\":4096,\"call2\":8192,\"get_field_rdi\":12288,\"get_field2_rdi\":45056,\"put_field_shared\":4096,\"four_ctor\":4096},\"marker_dispatches_excluded\":3}\n",
+  "wall_ms": 2182.9958260059357
+}
