@@ -1,0 +1,286 @@
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -392,6 +392,7 @@
+     void *user_opaque;
+     ExEdge transition_edges[32];
+     uint8_t transition_edges_disabled;
++    uint32_t next_global_layout_id;
+ };
+ 
+ static void ex_edge_clear(JSRuntime *rt);
+@@ -691,6 +692,11 @@
+ #include "read_ic_types.h"
+ 
+ typedef struct FourSite FourSite;
++typedef struct GlobalSlot {
++    uint32_t layout_id;
++    uint16_t offset, flags;
++} GlobalSlot;
++_Static_assert(sizeof(GlobalSlot) == 8, "global binding slot");
+ typedef struct JSFunctionBytecode {
+     JSGCObjectHeader header; /* must come first */
+     uint8_t js_mode;
+@@ -723,6 +729,7 @@
+     int cpool_count;
+     int closure_var_count;
+     ReadICSite *read_ic_sites;
++    GlobalSlot *global_slots;
+     uint32_t read_ic_count;
+     uint8_t read_ic_ready;
+     FourSite *four_sites;
+@@ -796,6 +803,7 @@
+ 
+ typedef struct JSGlobalObject {
+     JSValue uninitialized_vars; /* hidden object containing the list of uninitialized variables */
++    uint32_t layout_id;
+ } JSGlobalObject;
+ 
+ typedef struct JSAsyncFunctionState {
+@@ -5465,6 +5473,8 @@
+ }
+ 
+ /* remove the deleted properties. */
++static inline void global_layout_change(JSRuntime *rt, JSObject *p);
++
+ static int compact_properties(JSContext *ctx, JSObject *p)
+ {
+     JSShape *sh, *old_sh;
+@@ -5523,6 +5533,7 @@
+     sh->deleted_prop_count = 0;
+     sh->prop_count = j;
+ 
++    global_layout_change(ctx->rt, p);
+     p->shape = sh;
+     js_free(ctx, old_sh);
+ 
+@@ -5673,6 +5684,15 @@
+         }
+     }
+     printf("}\n");
++}
++
++static inline void global_layout_change(JSRuntime *rt, JSObject *p)
++{
++    if (unlikely(p->class_id == JS_CLASS_GLOBAL_OBJECT)) {
++        if (rt->next_global_layout_id != UINT32_MAX)
++            ++rt->next_global_layout_id;
++        p->u.global_object.layout_id = rt->next_global_layout_id;
++    }
+ }
+ 
+ /* 'props[]' is used to initialized the object properties. The number
+@@ -5784,6 +5804,7 @@
+         break;
+     case JS_CLASS_GLOBAL_OBJECT:
+         p->u.global_object.uninitialized_vars = JS_UNDEFINED;
++        global_layout_change(ctx->rt, p);
+         break;
+     default:
+     set_exotic:
+@@ -6229,7 +6250,9 @@
+ 
+ #include "read_ic_runtime.inc"
+ #include "four_diag.inc"
++#define XIC_COUNT(i) ((void)0)
+ #include "four_runtime.inc"
++#include "global_slot_runtime.inc"
+ 
+ /* indicate that the object may be part of a function prototype cycle */
+ static void set_cycle_flag(JSContext *ctx, JSValueConst obj)
+@@ -8270,6 +8293,7 @@
+     /* 'func' shall not modify the object properties 'pr' */
+     val = func(realm, p, prop, pr->u.init.opaque);
+     js_autoinit_free(ctx->rt, pr);
++    global_layout_change(ctx->rt, p);
+     prs->flags &= ~JS_PROP_TMASK;
+     pr->u.value = JS_UNDEFINED;
+     if (JS_IsException(val))
+@@ -9319,6 +9343,7 @@
+ #ifdef FOUR_DIAG
+     four_ctor_switch();
+ #endif
++            global_layout_change(ctx->rt, p);
+             p->shape = js_dup_shape(new_sh);
+             js_free_shape(ctx->rt, sh);
+             return &p->prop[new_sh->prop_count - 1];
+@@ -9340,6 +9365,7 @@
+     assert(js_rc(p->shape)->ref_count == 1);
+     if (add_shape_property(ctx, &p->shape, p, prop, prop_flags))
+         return NULL;
++    global_layout_change(ctx->rt, p);
+     return &p->prop[p->shape->prop_count - 1];
+ }
+ 
+@@ -10410,6 +10436,7 @@
+     JSShape *sh;
+     uint32_t idx = 0;    /* prevent warning */
+ 
++    global_layout_change(ctx->rt, p);
+     sh = p->shape;
+     if (sh->is_hashed) {
+         if (js_rc(sh)->ref_count != 1) {
+@@ -10437,6 +10464,7 @@
+     if (flags != (*pprs)->flags) {
+         if (js_shape_prepare_update(ctx, p, pprs))
+             return -1;
++        global_layout_change(ctx->rt, p);
+         (*pprs)->flags = flags;
+     }
+     return 0;
+@@ -10525,6 +10553,7 @@
+                     } else {
+                         JS_FreeValue(ctx, pr->u.value);
+                     }
++                    global_layout_change(ctx->rt, p);
+                     prs->flags = (prs->flags &
+                                   (JS_PROP_CONFIGURABLE | JS_PROP_ENUMERABLE)) |
+                         JS_PROP_GETSET;
+@@ -10576,6 +10605,7 @@
+                         JS_FreeValue(ctx, JS_MKPTR(JS_TAG_OBJECT, pr->u.getset.getter));
+                     if (pr->u.getset.setter)
+                         JS_FreeValue(ctx, JS_MKPTR(JS_TAG_OBJECT, pr->u.getset.setter));
++                    global_layout_change(ctx->rt, p);
+                     if (var_ref) {
+                         prs->flags = (prs->flags & ~JS_PROP_TMASK) |
+                             JS_PROP_VARREF | JS_PROP_WRITABLE;
+@@ -10619,6 +10649,7 @@
+                             return -1;
+                         if (p->class_id == JS_CLASS_GLOBAL_OBJECT) {
+                             pr->u.var_ref->is_const = TRUE; /* mark as read-only */
++                            global_layout_change(ctx->rt, p);
+                             prs->flags &= ~JS_PROP_WRITABLE;
+                         } else {
+                             /* if writable is set to false, no longer a
+@@ -17293,11 +17324,13 @@
+                    declaring a global function */
+                 if ((prs->flags & JS_PROP_TMASK) == JS_PROP_GETSET) {
+                     free_property(ctx->rt, pr, prs->flags);
++                    global_layout_change(ctx->rt, p);
+                     prs->flags = flags | JS_PROP_VARREF;
+                     pr->u.var_ref = var_ref;
+                     js_rc(var_ref)->ref_count++;
+                 } else {
+                     assert((prs->flags & JS_PROP_TMASK) == JS_PROP_VARREF);
++                    global_layout_change(ctx->rt, p);
+                     prs->flags = (prs->flags & ~JS_PROP_C_W_E) | flags;
+                 }
+                 var_ref->is_const = FALSE;
+@@ -18630,6 +18663,11 @@
+                         JS_ThrowReferenceErrorUninitialized(ctx, cv->var_name);
+                         goto exception;
+                     } else {
++                        if (global_slot_get(ctx, b, idx, &sp[0])) {
++                            sp++;
++                            BREAK;
++                        }
++                        XIC_COUNT(W_IC_FALLBACK);
+                         sf->cur_pc = pc;
+                         sp[0] = JS_GetPropertyInternal(ctx, ctx->global_obj,
+                                                        cv->var_name,
+@@ -18665,6 +18703,11 @@
+                             JS_ThrowTypeErrorReadOnly(ctx, JS_PROP_THROW, cv->var_name);
+                         goto exception;
+                     } else {
++                        if (opcode == OP_put_var && global_slot_put(ctx, b, idx, sp[-1])) {
++                            sp--;
++                            BREAK;
++                        }
++                        XIC_COUNT(W_IC_FALLBACK);
+                         sf->cur_pc = pc;
+                         ret = JS_HasProperty(ctx, ctx->global_obj, cv->var_name);
+                         if (ret < 0)
+@@ -36527,6 +36570,7 @@
+     if (b->byte_code_buf)
+         free_bytecode_atoms(rt, b->byte_code_buf, b->byte_code_len, TRUE);
+     for(uint32_t fi=0;fi<b->four_count;fi++){FourSite*ss=&b->four_sites[fi];JS_FreeValueRT(rt,ss->negative);FullPlan*fs=ss->plan;if(fs){JS_FreeValueRT(rt,fs->callee);js_free_shape_null(rt,fs->initial);js_free_shape_null(rt,fs->final);js_free_rt(rt,fs);}}
++    js_free_rt(rt, b->global_slots);
+     rdi_free(rt, b);
+ 
+     if (b->vardefs) {
+--- /dev/null
++++ b/global_slot_runtime.inc
+@@ -0,0 +1,84 @@
++enum { G_SLOT_REF = 1, G_SLOT_WRITE = 2 };
++
++static no_inline GlobalSlot *global_slot_learn(JSContext *ctx, JSFunctionBytecode *b,
++                                              JSObject *global, unsigned idx)
++{
++    JSProperty *pr;
++    XIC_COUNT(W_IC_CANDIDATE);
++    uint32_t id = global->u.global_object.layout_id;
++    if (id == UINT32_MAX)
++        return NULL;
++    JSShapeProperty *desc = find_own_property(&pr, global, b->closure_var[idx].var_name);
++    if (!desc || pr - global->prop > UINT16_MAX)
++        return NULL;
++    uint16_t flags;
++    switch (desc->flags & JS_PROP_TMASK) {
++    case JS_PROP_NORMAL:
++        flags = (desc->flags & (JS_PROP_WRITABLE | JS_PROP_LENGTH)) == JS_PROP_WRITABLE
++                ? G_SLOT_WRITE : 0;
++        break;
++    case JS_PROP_VARREF:
++        flags = G_SLOT_REF | G_SLOT_WRITE;
++        break;
++    default:
++        return NULL;
++    }
++    if (!b->global_slots) {
++        b->global_slots = js_mallocz_rt(ctx->rt, (size_t)b->closure_var_count * sizeof(GlobalSlot));
++        if (!b->global_slots)
++            return NULL;
++    }
++    GlobalSlot *s = &b->global_slots[idx];
++    *s = (GlobalSlot){id, pr - global->prop, flags};
++    XIC_COUNT(W_IC_FILL);
++    return s;
++}
++
++static force_inline GlobalSlot *global_slot_probe(JSContext *ctx, JSFunctionBytecode *b,
++                                                 JSObject *global, unsigned idx)
++{
++    if (b->global_slots) {
++        GlobalSlot *s = &b->global_slots[idx];
++        if (s->layout_id == global->u.global_object.layout_id) {
++            XIC_COUNT(W_IC_HIT);
++            return s;
++        }
++    }
++    return global_slot_learn(ctx, b, global, idx);
++}
++
++static force_inline BOOL global_slot_get(JSContext *ctx, JSFunctionBytecode *b,
++                                         unsigned idx, JSValue *out)
++{
++    JSObject *global = JS_VALUE_GET_OBJ(ctx->global_obj);
++    GlobalSlot *s = global_slot_probe(ctx, b, global, idx);
++    if (!s)
++        return FALSE;
++    JSProperty *pr = &global->prop[s->offset];
++    JSValue value = s->flags & G_SLOT_REF ? *pr->u.var_ref->pvalue : pr->u.value;
++    if (unlikely(JS_IsUninitialized(value)))
++        return FALSE;
++    *out = JS_DupValue(ctx, value);
++    XIC_COUNT(W_IC_READ);
++    return TRUE;
++}
++
++static force_inline BOOL global_slot_put(JSContext *ctx, JSFunctionBytecode *b,
++                                         unsigned idx, JSValue value)
++{
++    JSObject *global = JS_VALUE_GET_OBJ(ctx->global_obj);
++    GlobalSlot *s = global_slot_probe(ctx, b, global, idx);
++    if (!s || !(s->flags & G_SLOT_WRITE))
++        return FALSE;
++    JSProperty *pr = &global->prop[s->offset];
++    if (s->flags & G_SLOT_REF) {
++        JSVarRef *ref = pr->u.var_ref;
++        if (ref->is_const)
++            return FALSE;
++        set_value(ctx, ref->pvalue, value);
++    } else {
++        set_value(ctx, &pr->u.value, value);
++    }
++    XIC_COUNT(W_IC_WRITE);
++    return TRUE;
++}

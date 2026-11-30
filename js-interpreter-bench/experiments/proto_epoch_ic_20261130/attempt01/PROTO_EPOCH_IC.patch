@@ -1,0 +1,585 @@
+--- a/edge_strong_helpers.inc
++++ b/edge_strong_helpers.inc
+@@ -3,7 +3,7 @@
+  * stay immutable and hashed. Entries are external GC roots through their RC,
+  * not GC objects, and are cleared before runtime's final cycle collection.
+  */
+-_Static_assert(sizeof(JSShape)==56,"shape layout unchanged");
++_Static_assert(sizeof(JSShape)==64,"64-bit shape with inline ID");
+ _Static_assert(sizeof(ExEdge)==24,"entry size");
+ static JSShape *ex_edge_lookup(JSRuntime *rt,JSShape *from,JSAtom atom,int flags)
+ {
+--- a/four_runtime.inc
++++ b/four_runtime.inc
+@@ -15,6 +15,7 @@
+     FourRecipe recipe;
+     uint32_t pc;
+     uint16_t argc;
++    uint32_t proto_epoch;
+ #ifdef FOUR_DIAG
+     FourDiag *diag;
+ #endif
+@@ -68,6 +69,17 @@
+         }
+     }return 1;
+ }
++static force_inline BOOL plan_chain_ticket(JSRuntime *rt, FullPlan *plan)
++{
++    uint32_t epoch = rt->proto_epoch_all;
++    if (plan->proto_epoch == epoch)
++        return TRUE;
++    if (!plan_chain(plan->final->proto, &plan->recipe))
++        return FALSE;
++    plan->proto_epoch = epoch == UINT32_MAX ? 0 : epoch;
++    return TRUE;
++}
++
+ static int plan_base(JSContext*ctx,JSValueConst callee,JSValueConst target,unsigned argc,JSObject**f)
+ {
+     if(ctx->rt->interrupt_handler || JS_VALUE_GET_TAG(callee)!=JS_TAG_OBJECT ||
+@@ -118,6 +130,8 @@
+     }
+     JSValue old=s->callee;JSShape*oldinitial=s->initial,*oldfinal=s->final;
+     s->callee=JS_DupValue(ctx,callee);s->initial=js_dup_shape(initial);s->final=js_dup_shape(o->shape);s->recipe=r;
++    proto->is_prototype = 1;
++    s->proto_epoch = ctx->rt->proto_epoch_all == UINT32_MAX ? 0 : ctx->rt->proto_epoch_all;
+     JSValue negative=slot->negative;slot->negative=JS_UNDEFINED;
+     FOUR_COUNT(s,fill);
+     JS_FreeValue(ctx,negative);
+@@ -131,7 +145,7 @@
+     JSObject*f;
+     if(s->final && JS_VALUE_GET_TAG(s->callee)==JS_TAG_OBJECT && JS_VALUE_GET_TAG(callee)==JS_TAG_OBJECT &&
+        JS_VALUE_GET_OBJ(s->callee)==JS_VALUE_GET_OBJ(callee) && plan_base(ctx,callee,target,s->argc,&f) &&
+-       plan_proto(f)==s->final->proto && plan_chain(s->final->proto,&s->recipe)){
++       plan_proto(f)==s->final->proto && plan_chain_ticket(ctx->rt,s)){
+         /* The two old entries each poll once. Hooks were excluded above. */
+         if(js_poll_interrupts(ctx) || js_poll_interrupts(ctx))return 0;
+         *out=JS_NewObjectFromShape(ctx,js_dup_shape(s->final),JS_CLASS_OBJECT,NULL);
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -392,6 +392,9 @@
+     void *user_opaque;
+     ExEdge transition_edges[32];
+     uint8_t transition_edges_disabled;
++    uint32_t next_shape_id;
++    uint32_t proto_epoch[64];
++    uint32_t proto_epoch_all;
+ };
+ 
+ static void ex_edge_clear(JSRuntime *rt);
+@@ -1000,6 +1003,7 @@
+     int deleted_prop_count;
+     JSShape *shape_hash_next; /* in JSRuntime.shape_hash[h] list */
+     JSObject *proto;
++    uint32_t shape_id; /* valid only for a published hashed layout */
+     uint32_t hash_table[]; /* prop_hash_mask + 1 elements */
+     /* followed by JSShapeProperty prop[prop_size]; */
+ };
+@@ -1022,6 +1026,7 @@
+     uint8_t has_immutable_prototype : 1; /* cannot modify the prototype */
+     uint8_t tmp_mark : 1; /* used in JS_WriteObjectRec() */
+     uint8_t is_HTMLDDA : 1; /* specific annex B IsHtmlDDA behavior */
++    uint8_t is_prototype : 1;
+     uint16_t class_id; /* see JS_CLASS_x */
+     /* count the number of weak references to this object. The object
+        structure is freed only if header.ref_count = 0 and
+@@ -5220,6 +5225,10 @@
+     return 0;
+ }
+ 
++/* Zero is an empty IC slot. UINT32_MAX is an uncacheable shape.
++   IDs are local to a runtime, and exhaustion never wraps or reuses an ID. */
++#define SHAPE_ID_UNCACHEABLE UINT32_MAX
++
+ static void js_shape_hash_link(JSRuntime *rt, JSShape *sh)
+ {
+     uint32_t h;
+@@ -5227,6 +5236,8 @@
+     sh->shape_hash_next = rt->shape_hash[h];
+     rt->shape_hash[h] = sh;
+     rt->shape_hash_count++;
++    sh->shape_id = rt->next_shape_id < SHAPE_ID_UNCACHEABLE - 1
++                   ? ++rt->next_shape_id : SHAPE_ID_UNCACHEABLE;
+ }
+ 
+ static void js_shape_hash_unlink(JSRuntime *rt, JSShape *sh)
+@@ -5240,7 +5251,10 @@
+         psh = &(*psh)->shape_hash_next;
+     *psh = sh->shape_hash_next;
+     rt->shape_hash_count--;
+-}
++    sh->shape_id = SHAPE_ID_UNCACHEABLE;
++}
++
++#include "proto_epoch.inc"
+ 
+ /* create a new empty shape with prototype 'proto'. It is not hashed */
+ static inline JSShape *js_new_shape_nohash(JSContext *ctx, JSObject *proto,
+@@ -5254,8 +5268,10 @@
+         return NULL;
+     js_rc(sh)->ref_count = 1;
+     add_gc_object(rt, &sh->header, JS_GC_OBJ_TYPE_SHAPE);
+-    if (proto)
++    if (proto) {
++        proto->is_prototype = 1;
+         JS_DupValue(ctx, JS_MKPTR(JS_TAG_OBJECT, proto));
++    }
+     sh->proto = proto;
+     memset(sh->hash_table, 0, sizeof(sh->hash_table[0]) * hash_size);
+     sh->prop_hash_mask = hash_size - 1;
+@@ -5263,6 +5279,7 @@
+     sh->prop_count = 0;
+     sh->deleted_prop_count = 0;
+     sh->is_hashed = FALSE;
++    sh->shape_id = SHAPE_ID_UNCACHEABLE;
+     return sh;
+ }
+ 
+@@ -5314,6 +5331,7 @@
+     js_rc(sh)->ref_count = 1;
+     add_gc_object(ctx->rt, &sh->header, JS_GC_OBJ_TYPE_SHAPE);
+     sh->is_hashed = FALSE;
++    sh->shape_id = SHAPE_ID_UNCACHEABLE;
+     if (sh->proto) {
+         JS_DupValue(ctx, JS_MKPTR(JS_TAG_OBJECT, sh->proto));
+     }
+@@ -5420,6 +5438,7 @@
+         new_hash_size = 2 * new_hash_size;
+     /* resize the property shapes. Using js_realloc() is not possible in
+        case the GC runs during the allocation */
++    assert(sh->shape_id == SHAPE_ID_UNCACHEABLE);
+     old_sh = sh;
+     sh = js_malloc(ctx, get_shape_size(new_hash_size, new_size));
+     if (!sh)
+@@ -5486,6 +5505,7 @@
+     new_hash_mask = new_hash_size - 1;
+ 
+     /* resize the hash table and the properties */
++    assert(sh->shape_id == SHAPE_ID_UNCACHEABLE);
+     old_sh = sh;
+     sh = js_malloc(ctx, get_shape_size(new_hash_size, new_size));
+     if (!sh)
+@@ -5523,6 +5543,8 @@
+     sh->deleted_prop_count = 0;
+     sh->prop_count = j;
+ 
++    if (unlikely(p->is_prototype))
++        proto_epoch_bump_all(ctx->rt);
+     p->shape = sh;
+     js_free(ctx, old_sh);
+ 
+@@ -5557,10 +5579,6 @@
+             return -1;
+         }
+         sh = *psh;
+-    }
+-    if (sh->is_hashed) {
+-        sh->hash = new_shape_hash;
+-        js_shape_hash_link(rt, sh);
+     }
+     /* Initialize the new shape property.
+        The object property at p->prop[sh->prop_count] is uninitialized */
+@@ -5573,6 +5591,10 @@
+     h = atom & hash_mask;
+     pr->hash_next = sh->hash_table[h];
+     sh->hash_table[h] = sh->prop_count;
++    if (sh->is_hashed) {
++        sh->hash = new_shape_hash;
++        js_shape_hash_link(rt, sh);
++    }
+     return 0;
+ }
+ 
+@@ -5697,6 +5719,7 @@
+     p->has_immutable_prototype = 0;
+     p->tmp_mark = 0;
+     p->is_HTMLDDA = 0;
++    p->is_prototype = 0;
+     p->weakref_count = 0;
+     p->u.opaque = NULL;
+     p->shape = sh;
+@@ -6694,16 +6717,9 @@
+                 JS_MarkValue(rt, b->cpool[i], mark_func);
+             }
+             for (uint32_t ri = 0; ri < b->read_ic_count; ri++) {
+-#if RDI_CAPACITY == 1
+-                if (b->read_ic_sites[ri].shape)
+-                    mark_func(rt, &b->read_ic_sites[ri].shape->header);
+-                if (b->read_ic_sites[ri].holder_shape)
+-                    mark_func(rt, &b->read_ic_sites[ri].holder_shape->header);
+-#else
+-                for (unsigned rj = 0; rj < 4; rj++)
+-                    if (b->read_ic_sites[ri].shape[rj])
+-                        mark_func(rt, &b->read_ic_sites[ri].shape[rj]->header);
+-#endif
++                JSObject *holder = b->read_ic_sites[ri].holder;
++                if (holder)
++                    mark_func(rt, &holder->header);
+             }
+             for(uint32_t fi=0;fi<b->four_count;fi++){FourSite*ss=&b->four_sites[fi];JS_MarkValue(rt,ss->negative,mark_func);FullPlan*fs=ss->plan;if(fs){JS_MarkValue(rt,fs->callee,mark_func);if(fs->initial)mark_func(rt,&fs->initial->header);if(fs->final)mark_func(rt,&fs->final->header);}}
+             if (b->realm)
+@@ -8067,10 +8083,15 @@
+     if (js_shape_prepare_update(ctx, p, NULL))
+         return -1;
+     sh = p->shape;
+-    if (sh->proto)
+-        JS_FreeValue(ctx, JS_MKPTR(JS_TAG_OBJECT, sh->proto));
++    JSObject *old_proto = sh->proto;
++    if (proto)
++        proto->is_prototype = 1;
++    if (unlikely(p->is_prototype))
++        proto_epoch_bump_all(ctx->rt);
+     sh->proto = proto;
+-    p->is_std_array_prototype = FALSE; 
++    p->is_std_array_prototype = FALSE;
++    if (old_proto)
++        JS_FreeValue(ctx, JS_MKPTR(JS_TAG_OBJECT, old_proto));
+     return TRUE;
+ }
+ 
+@@ -8270,6 +8291,7 @@
+     /* 'func' shall not modify the object properties 'pr' */
+     val = func(realm, p, prop, pr->u.init.opaque);
+     js_autoinit_free(ctx->rt, pr);
++    proto_epoch_note(ctx->rt, p, prop);
+     prs->flags &= ~JS_PROP_TMASK;
+     pr->u.value = JS_UNDEFINED;
+     if (JS_IsException(val))
+@@ -9319,6 +9341,7 @@
+ #ifdef FOUR_DIAG
+     four_ctor_switch();
+ #endif
++            proto_epoch_note(ctx->rt, p, prop);
+             p->shape = js_dup_shape(new_sh);
+             js_free_shape(ctx->rt, sh);
+             return &p->prop[new_sh->prop_count - 1];
+@@ -9340,6 +9363,7 @@
+     assert(js_rc(p->shape)->ref_count == 1);
+     if (add_shape_property(ctx, &p->shape, p, prop, prop_flags))
+         return NULL;
++    proto_epoch_note(ctx->rt, p, prop);
+     return &p->prop[p->shape->prop_count - 1];
+ }
+ 
+@@ -9440,6 +9464,7 @@
+             if (js_shape_prepare_update(ctx, p, &pr))
+                 return -1;
+             sh = p->shape;
++            proto_epoch_note(ctx->rt, p, atom);
+             /* remove property */
+             if (lpr) {
+                 lpr = get_shape_prop(sh) + lpr_idx;
+@@ -10437,6 +10462,7 @@
+     if (flags != (*pprs)->flags) {
+         if (js_shape_prepare_update(ctx, p, pprs))
+             return -1;
++        proto_epoch_note(ctx->rt, p, (*pprs)->atom);
+         (*pprs)->flags = flags;
+     }
+     return 0;
+@@ -10515,6 +10541,7 @@
+                 if ((prs->flags & JS_PROP_TMASK) != JS_PROP_GETSET) {
+                     if (js_shape_prepare_update(ctx, p, &prs))
+                         return -1;
++                    proto_epoch_note(ctx->rt, p, prop);
+                     /* convert to getset */
+                     if ((prs->flags & JS_PROP_TMASK) == JS_PROP_VARREF) {
+                         if (unlikely(p->class_id == JS_CLASS_GLOBAL_OBJECT)) {
+@@ -10525,6 +10552,7 @@
+                     } else {
+                         JS_FreeValue(ctx, pr->u.value);
+                     }
++                    proto_epoch_note(ctx->rt, p, prop);
+                     prs->flags = (prs->flags &
+                                   (JS_PROP_CONFIGURABLE | JS_PROP_ENUMERABLE)) |
+                         JS_PROP_GETSET;
+@@ -10572,10 +10600,12 @@
+                             free_var_ref(ctx->rt, var_ref);
+                         return -1;
+                     }
++                    proto_epoch_note(ctx->rt, p, prop);
+                     if (pr->u.getset.getter)
+                         JS_FreeValue(ctx, JS_MKPTR(JS_TAG_OBJECT, pr->u.getset.getter));
+                     if (pr->u.getset.setter)
+                         JS_FreeValue(ctx, JS_MKPTR(JS_TAG_OBJECT, pr->u.getset.setter));
++                    proto_epoch_note(ctx->rt, p, prop);
+                     if (var_ref) {
+                         prs->flags = (prs->flags & ~JS_PROP_TMASK) |
+                             JS_PROP_VARREF | JS_PROP_WRITABLE;
+@@ -10619,13 +10649,16 @@
+                             return -1;
+                         if (p->class_id == JS_CLASS_GLOBAL_OBJECT) {
+                             pr->u.var_ref->is_const = TRUE; /* mark as read-only */
++                            proto_epoch_note(ctx->rt, p, prop);
+                             prs->flags &= ~JS_PROP_WRITABLE;
+                         } else {
+                             /* if writable is set to false, no longer a
+                                reference (for mapped arguments) */
+                             val1 = JS_DupValue(ctx, *pr->u.var_ref->pvalue);
++                            proto_epoch_note(ctx->rt, p, prop);
+                             free_var_ref(ctx->rt, pr->u.var_ref);
+                             pr->u.value = val1;
++                            proto_epoch_note(ctx->rt, p, prop);
+                             prs->flags &= ~(JS_PROP_TMASK | JS_PROP_WRITABLE);
+                         }
+                     }
+@@ -17875,8 +17908,8 @@
+         JSObject *object = JS_VALUE_GET_OBJ(receiver);                  \
+         ReadICSite *site = (ReadICSite *)(pc + 1 + get_u32(pc + 1));      \
+         if (object->class_id == JS_CLASS_OBJECT && !object->is_exotic && \
+-            site->shape == object->shape) {                            \
+-            *sp++ = JS_DupValue(ctx, object->prop[site->prop_offset].u.value); \
++            site->own_id == object->shape->shape_id) {                 \
++            *sp++ = JS_DupValue(ctx, object->prop[site->prop_offset].u.value);\
+             pc += 5;                                                   \
+             break;                                                     \
+         }                                                              \
+@@ -19344,7 +19377,7 @@
+                 if (JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT) {
+                     JSObject *p = JS_VALUE_GET_OBJ(obj);
+                     if (p->class_id == JS_CLASS_OBJECT && !p->is_exotic &&
+-                        site->shape == p->shape && !site->holder_shape) {
++                        site->own_id == p->shape->shape_id) {
+                         uint32_t offset = site->prop_offset;
+                         JSShapeProperty *prs = &get_shape_prop(p->shape)[offset];
+                         if ((prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) == JS_PROP_WRITABLE) {
+--- a/read_ic_opcodes.inc
++++ b/read_ic_opcodes.inc
+@@ -14,23 +14,22 @@
+         if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {            \
+             p = JS_VALUE_GET_OBJ(obj);                                  \
+             if (p->class_id == JS_CLASS_OBJECT && !p->is_exotic) {        \
+-                if (keep && site->holder_shape) {                       \
+-                    JSObject *holder = p->shape->proto;                 \
+-                    if (site->shape == p->shape && holder &&            \
+-                        holder->class_id == JS_CLASS_OBJECT && !holder->is_exotic && \
+-                        site->holder_shape == holder->shape) {          \
+-                        val = JS_DupValue(ctx, holder->prop[site->prop_offset].u.value); \
+-                        goto name ## _done;                            \
+-                    }                                                  \
+-                    offset = UINT32_MAX;                               \
+-                } else {                                               \
+-                    offset = rdi_probe(site, p->shape RDI_DARG(d));      \
+-                }                                                      \
++                uint32_t id = p->shape->shape_id;                            \
++                offset = rdi_probe(site, id RDI_DARG(d));                    \
+                 if (offset != UINT32_MAX) {                             \
+                     RDI_COUNT(hits);                                   \
+                     val = JS_DupValue(ctx, p->prop[offset].u.value);     \
+                     goto name ## _done;                                \
+                 }                                                       \
++                if (site->recv_id == id &&                                   \
++                    site->epoch == ctx->rt->proto_epoch[site->atom & 63]) {  \
++                    JSObject *holder = site->holder;                         \
++                    if (holder)                                              \
++                        val = JS_DupValue(ctx, holder->prop[site->prop_offset].u.value);\
++                    else                                                     \
++                        val = JS_UNDEFINED;                                  \
++                    goto name ## _done;                                      \
++                }                                                            \
+                 RDI_COUNT(shape_misses);                               \
+             }                                                           \
+         }                                                               \
+@@ -48,14 +47,10 @@
+                     val = JS_DupValue(ctx, pr->u.value);                \
+                     if (p != origin) {                                 \
+                         RDI_REASON(inherited);                         \
+-                        if (keep && p == origin->shape->proto &&       \
+-                            origin->class_id == JS_CLASS_OBJECT && !origin->is_exotic && \
+-                            p->class_id == JS_CLASS_OBJECT && !p->is_exotic && \
+-                            origin->shape->is_hashed && p->shape->is_hashed) \
+-                            v6_proto_update(ctx, site, origin->shape, p->shape, pr - p->prop); \
++                        rdi_epoch_update(ctx, site, origin, p, pr - p->prop);\
+                     }                                                  \
+                     else if (p->class_id != JS_CLASS_OBJECT || p->is_exotic) { RDI_REASON(special); } \
+-                    else if (!p->shape->is_hashed) { RDI_REASON(unhashed); } \
++                    else if (p->shape->shape_id == SHAPE_ID_UNCACHEABLE) { RDI_REASON(unhashed); } \
+                     else {                                              \
+                         RDI_REASON(own_miss);                           \
+                         rdi_update(ctx, site, p->shape, pr - p->prop RDI_DARG(d)); \
+@@ -68,7 +63,12 @@
+                     goto name ## _slow;                                \
+                 }                                                       \
+                 p = p->shape->proto;                                    \
+-                if (!p) { RDI_REASON(missing); val = JS_UNDEFINED; break; } \
++                if (!p) {                                                   \
++                    RDI_REASON(missing);                                    \
++                    val = JS_UNDEFINED;                                     \
++                    rdi_epoch_update(ctx, site, origin, NULL, 0);           \
++                    break;                                                  \
++                }                                                           \
+             }                                                           \
+         } else {                                                        \
+             RDI_REASON(primitive);                                     \
+--- a/read_ic_runtime.inc
++++ b/read_ic_runtime.inc
+@@ -2,52 +2,62 @@
+ #ifdef READ_IC_DIAGNOSTIC
+ #include "read_ic_diag.h"
+ #endif
+-static force_inline uint32_t rdi_probe(ReadICSite *s, JSShape *shape RDI_DPARAM)
++static force_inline uint32_t rdi_probe(ReadICSite *s, uint32_t id RDI_DPARAM)
+ {
+-#if RDI_CAPACITY == 1
+     RDI_COUNT(comparisons);
+-    if (s->shape == shape)
+-        return s->prop_offset;
+-#else
+-    unsigned i, first = s->recent;
+-    RDI_COUNT(comparisons);
+-    if (s->shape[first] == shape)
+-        return s->prop_offset[first];
+-    for (unsigned k = 1; k < 4; k++) {
+-        i = (first + k) & 3;
+-        RDI_COUNT(comparisons);
+-        if (s->shape[i] == shape) {
+-            s->recent = i;
+-            return s->prop_offset[i];
+-        }
+-    }
+-#endif
+-    return UINT32_MAX;
++    return s->own_id == id ? s->prop_offset : UINT32_MAX;
+ }
++
++static void rdi_free_holder(JSRuntime *rt, JSObject *holder)
++{
++    if (holder)
++        JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_OBJECT, holder));
++}
++
+ static force_inline void rdi_update(JSContext *ctx, ReadICSite *s,
+                                     JSShape *shape, uint32_t offset RDI_DPARAM)
+ {
++    JSObject *old = s->holder;
+     RDI_COUNT(updates);
+-    JSShape *old = s->shape, *old_holder = s->holder_shape;
+-    js_dup_shape(shape);
+-    s->shape = shape;
+-    s->holder_shape = NULL;
++    s->own_id = shape->shape_id;
+     s->prop_offset = offset;
+-    js_free_shape_null(ctx->rt, old_holder);
+-    js_free_shape_null(ctx->rt, old);
++    s->recv_id = 0;
++    s->holder = NULL;
++    if (unlikely(old))
++        rdi_free_holder(ctx->rt, old);
+ }
+-static void v6_proto_update(JSContext *ctx, ReadICSite *s, JSShape *receiver,
+-                            JSShape *holder, uint32_t offset)
++
++/* Normal lookup has already proved the descriptor and slot, or the miss.
++   Check only the visited chain's object kinds; there is no second name lookup. */
++static no_inline BOOL rdi_epoch_update(JSContext *ctx, ReadICSite *s,
++                                      JSObject *receiver, JSObject *holder,
++                                      uint32_t offset)
+ {
+-    JSShape *old = s->shape, *old_holder = s->holder_shape;
+-    js_dup_shape(receiver);
+-    js_dup_shape(holder);
+-    /* Publish before releases that can enter native finalizers. */
+-    s->shape = receiver;
+-    s->holder_shape = holder;
++    JSRuntime *rt = ctx->rt;
++    uint32_t id = receiver->shape->shape_id;
++    uint32_t epoch = rt->proto_epoch[s->atom & 63];
++    if (id == SHAPE_ID_UNCACHEABLE || epoch == UINT32_MAX ||
++        receiver->class_id != JS_CLASS_OBJECT || receiver->is_exotic)
++        return FALSE;
++    JSObject *p;
++    for (p = receiver->shape->proto; p; p = p->shape->proto) {
++        if (p->class_id != JS_CLASS_OBJECT || p->is_exotic || !p->is_prototype)
++            return FALSE;
++        if (p == holder)
++            break;
++    }
++    if (p != holder)
++        return FALSE;
++    JSObject *old = s->holder;
++    if (holder)
++        JS_DupValue(ctx, JS_MKPTR(JS_TAG_OBJECT, holder));
++    s->own_id = 0;
++    s->recv_id = id;
++    s->epoch = epoch;
++    s->holder = holder;
+     s->prop_offset = offset;
+-    js_free_shape_null(ctx->rt, old_holder);
+-    js_free_shape_null(ctx->rt, old);
++    rdi_free_holder(rt, old);
++    return TRUE;
+ }
+ 
+ static void rdi_free(JSRuntime *rt, JSFunctionBytecode *b)
+@@ -55,14 +65,8 @@
+     uint32_t i;
+     for (i = 0; i < b->read_ic_count; i++) {
+         ReadICSite *s = &b->read_ic_sites[i];
++        rdi_free_holder(rt, s->holder);
+         JS_FreeAtomRT(rt, s->atom);
+-#if RDI_CAPACITY == 1
+-        js_free_shape_null(rt, s->holder_shape);
+-        js_free_shape_null(rt, s->shape);
+-#else
+-        for (unsigned j = 0; j < 4; j++)
+-            js_free_shape_null(rt, s->shape[j]);
+-#endif
+     }
+ #ifdef READ_IC_DIAGNOSTIC
+     rdi_diag_release(b);
+--- a/read_ic_types.h
++++ b/read_ic_types.h
+@@ -1,22 +1,15 @@
+ /* Experimental per-final-read-site IC. No QuickJS-NG runtime code imported. */
+ #include "read_ic_config.h"
+-#if RDI_CAPACITY == 1
++/* Either an own slot (own_id) or a versioned inherited/missing result. */
+ typedef struct ReadICSite {
+-    JSShape *shape;
+-    JSShape *holder_shape;
++    uint32_t own_id;
+     uint32_t prop_offset;
+     JSAtom atom;
++    uint32_t recv_id;
++    JSObject *holder;
++    uint32_t epoch;
+ } ReadICSite;
+-#elif RDI_CAPACITY == 4
+-typedef struct ReadICSite {
+-    JSShape *shape[4];
+-    uint32_t prop_offset[4];
+-    JSAtom atom;
+-    uint8_t recent, victim;
+-} ReadICSite;
+-#else
+-#error unsupported read IC capacity
+-#endif
++_Static_assert(sizeof(ReadICSite) == 32, "versioned read record");
+ typedef struct RDIFunctionDiag RDIFunctionDiag;
+ #ifdef READ_IC_DIAGNOSTIC
+ #define RDI_DPARAM , RDICounters *d
+--- /dev/null
++++ b/proto_epoch.inc
+@@ -0,0 +1,22 @@
++/* UINT32_MAX is permanent saturation. No recorded epoch can match it. */
++static inline void proto_epoch_bump(uint32_t *epoch)
++{
++    if (*epoch != UINT32_MAX)
++        ++*epoch;
++}
++
++static inline void proto_epoch_note(JSRuntime *rt, JSObject *obj, JSAtom atom)
++{
++    if (unlikely(obj->is_prototype)) {
++        proto_epoch_bump(&rt->proto_epoch[atom & 63]);
++        proto_epoch_bump(&rt->proto_epoch_all);
++    }
++}
++
++/* Link change or slot compaction may affect any cached name. */
++static no_inline void proto_epoch_bump_all(JSRuntime *rt)
++{
++    for (unsigned i = 0; i != 64; i++)
++        proto_epoch_bump(&rt->proto_epoch[i]);
++    proto_epoch_bump(&rt->proto_epoch_all);
++}

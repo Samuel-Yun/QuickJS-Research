@@ -1,0 +1,25 @@
+{
+  "command": [
+    "gcc",
+    "-O0",
+    "-fwrapv",
+    "-D_GNU_SOURCE",
+    "-DHAVE_CLOSEFROM",
+    "-DCONFIG_VERSION=\"2026-06-04\"",
+    "-I",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/ic_ideas456_20261130/attempt01/GLOBAL_SLOT/builds/work/release",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/ic_ideas456_20261130/attempt01/global_force.c",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/ic_ideas456_20261130/attempt01/GLOBAL_SLOT/builds/work/release/.obj/dtoa.o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/ic_ideas456_20261130/attempt01/GLOBAL_SLOT/builds/work/release/.obj/libregexp.o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/ic_ideas456_20261130/attempt01/GLOBAL_SLOT/builds/work/release/.obj/libunicode.o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/ic_ideas456_20261130/attempt01/GLOBAL_SLOT/builds/work/release/.obj/cutils.o",
+    "-lm",
+    "-lpthread",
+    "-ldl",
+    "-o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/ic_ideas456_20261130/attempt01/GLOBAL_SLOT/validation/global_force"
+  ],
+  "exit_code": 0,
+  "stdout": "",
+  "stderr": "In file included from /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/ic_ideas456_20261130/attempt01/global_force.c:3:\n/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/ic_ideas456_20261130/attempt01/GLOBAL_SLOT/builds/work/release/quickjs.c: In function 'js_default_module_normalize_name':\n/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/ic_ideas456_20261130/attempt01/GLOBAL_SLOT/builds/work/release/quickjs.c:30210:7: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]\n30210 |     p = strrchr(base_name, '/');\n      |       ^\n"
+}

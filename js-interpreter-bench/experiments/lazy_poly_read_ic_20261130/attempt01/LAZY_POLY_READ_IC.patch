@@ -1,0 +1,487 @@
+--- a/edge_strong_helpers.inc
++++ b/edge_strong_helpers.inc
+@@ -3,7 +3,7 @@
+  * stay immutable and hashed. Entries are external GC roots through their RC,
+  * not GC objects, and are cleared before runtime's final cycle collection.
+  */
+-_Static_assert(sizeof(JSShape)==56,"shape layout unchanged");
++_Static_assert(sizeof(JSShape)==64,"64-bit shape with inline ID");
+ _Static_assert(sizeof(ExEdge)==24,"entry size");
+ static JSShape *ex_edge_lookup(JSRuntime *rt,JSShape *from,JSAtom atom,int flags)
+ {
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -392,6 +392,7 @@
+     void *user_opaque;
+     ExEdge transition_edges[32];
+     uint8_t transition_edges_disabled;
++    uint32_t next_shape_id;
+ };
+ 
+ static void ex_edge_clear(JSRuntime *rt);
+@@ -691,6 +692,7 @@
+ #include "read_ic_types.h"
+ 
+ typedef struct FourSite FourSite;
++typedef struct ReadPolyPool ReadPolyPool;
+ typedef struct JSFunctionBytecode {
+     JSGCObjectHeader header; /* must come first */
+     uint8_t js_mode;
+@@ -723,6 +725,7 @@
+     int cpool_count;
+     int closure_var_count;
+     ReadICSite *read_ic_sites;
++    ReadPolyPool *read_ic_pool;
+     uint32_t read_ic_count;
+     uint8_t read_ic_ready;
+     FourSite *four_sites;
+@@ -1000,6 +1003,7 @@
+     int deleted_prop_count;
+     JSShape *shape_hash_next; /* in JSRuntime.shape_hash[h] list */
+     JSObject *proto;
++    uint32_t shape_id; /* valid only for a published hashed layout */
+     uint32_t hash_table[]; /* prop_hash_mask + 1 elements */
+     /* followed by JSShapeProperty prop[prop_size]; */
+ };
+@@ -5220,6 +5224,10 @@
+     return 0;
+ }
+ 
++/* Zero is an empty IC slot. UINT32_MAX is an uncacheable shape.
++   IDs are local to a runtime, and exhaustion never wraps or reuses an ID. */
++#define SHAPE_ID_UNCACHEABLE UINT32_MAX
++
+ static void js_shape_hash_link(JSRuntime *rt, JSShape *sh)
+ {
+     uint32_t h;
+@@ -5227,6 +5235,8 @@
+     sh->shape_hash_next = rt->shape_hash[h];
+     rt->shape_hash[h] = sh;
+     rt->shape_hash_count++;
++    sh->shape_id = rt->next_shape_id < SHAPE_ID_UNCACHEABLE - 1
++                   ? ++rt->next_shape_id : SHAPE_ID_UNCACHEABLE;
+ }
+ 
+ static void js_shape_hash_unlink(JSRuntime *rt, JSShape *sh)
+@@ -5240,6 +5250,7 @@
+         psh = &(*psh)->shape_hash_next;
+     *psh = sh->shape_hash_next;
+     rt->shape_hash_count--;
++    sh->shape_id = SHAPE_ID_UNCACHEABLE;
+ }
+ 
+ /* create a new empty shape with prototype 'proto'. It is not hashed */
+@@ -5263,6 +5274,7 @@
+     sh->prop_count = 0;
+     sh->deleted_prop_count = 0;
+     sh->is_hashed = FALSE;
++    sh->shape_id = SHAPE_ID_UNCACHEABLE;
+     return sh;
+ }
+ 
+@@ -5314,6 +5326,7 @@
+     js_rc(sh)->ref_count = 1;
+     add_gc_object(ctx->rt, &sh->header, JS_GC_OBJ_TYPE_SHAPE);
+     sh->is_hashed = FALSE;
++    sh->shape_id = SHAPE_ID_UNCACHEABLE;
+     if (sh->proto) {
+         JS_DupValue(ctx, JS_MKPTR(JS_TAG_OBJECT, sh->proto));
+     }
+@@ -5420,6 +5433,7 @@
+         new_hash_size = 2 * new_hash_size;
+     /* resize the property shapes. Using js_realloc() is not possible in
+        case the GC runs during the allocation */
++    assert(sh->shape_id == SHAPE_ID_UNCACHEABLE);
+     old_sh = sh;
+     sh = js_malloc(ctx, get_shape_size(new_hash_size, new_size));
+     if (!sh)
+@@ -5486,6 +5500,7 @@
+     new_hash_mask = new_hash_size - 1;
+ 
+     /* resize the hash table and the properties */
++    assert(sh->shape_id == SHAPE_ID_UNCACHEABLE);
+     old_sh = sh;
+     sh = js_malloc(ctx, get_shape_size(new_hash_size, new_size));
+     if (!sh)
+@@ -5558,10 +5573,6 @@
+         }
+         sh = *psh;
+     }
+-    if (sh->is_hashed) {
+-        sh->hash = new_shape_hash;
+-        js_shape_hash_link(rt, sh);
+-    }
+     /* Initialize the new shape property.
+        The object property at p->prop[sh->prop_count] is uninitialized */
+     prop = get_shape_prop(sh);
+@@ -5573,6 +5584,10 @@
+     h = atom & hash_mask;
+     pr->hash_next = sh->hash_table[h];
+     sh->hash_table[h] = sh->prop_count;
++    if (sh->is_hashed) {
++        sh->hash = new_shape_hash;
++        js_shape_hash_link(rt, sh);
++    }
+     return 0;
+ }
+ 
+@@ -6692,18 +6707,6 @@
+             int i;
+             for(i = 0; i < b->cpool_count; i++) {
+                 JS_MarkValue(rt, b->cpool[i], mark_func);
+-            }
+-            for (uint32_t ri = 0; ri < b->read_ic_count; ri++) {
+-#if RDI_CAPACITY == 1
+-                if (b->read_ic_sites[ri].shape)
+-                    mark_func(rt, &b->read_ic_sites[ri].shape->header);
+-                if (b->read_ic_sites[ri].holder_shape)
+-                    mark_func(rt, &b->read_ic_sites[ri].holder_shape->header);
+-#else
+-                for (unsigned rj = 0; rj < 4; rj++)
+-                    if (b->read_ic_sites[ri].shape[rj])
+-                        mark_func(rt, &b->read_ic_sites[ri].shape[rj]->header);
+-#endif
+             }
+             for(uint32_t fi=0;fi<b->four_count;fi++){FourSite*ss=&b->four_sites[fi];JS_MarkValue(rt,ss->negative,mark_func);FullPlan*fs=ss->plan;if(fs){JS_MarkValue(rt,fs->callee,mark_func);if(fs->initial)mark_func(rt,&fs->initial->header);if(fs->final)mark_func(rt,&fs->final->header);}}
+             if (b->realm)
+@@ -17875,8 +17878,8 @@
+         JSObject *object = JS_VALUE_GET_OBJ(receiver);                  \
+         ReadICSite *site = (ReadICSite *)(pc + 1 + get_u32(pc + 1));      \
+         if (object->class_id == JS_CLASS_OBJECT && !object->is_exotic && \
+-            site->shape == object->shape) {                            \
+-            *sp++ = JS_DupValue(ctx, object->prop[site->prop_offset].u.value); \
++            site->shape_id && site->shape_id == object->shape->shape_id) {                 \
++            *sp++ = JS_DupValue(ctx, object->prop[rdi_own_offset(site)].u.value);\
+             pc += 5;                                                   \
+             break;                                                     \
+         }                                                              \
+@@ -19344,8 +19347,9 @@
+                 if (JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT) {
+                     JSObject *p = JS_VALUE_GET_OBJ(obj);
+                     if (p->class_id == JS_CLASS_OBJECT && !p->is_exotic &&
+-                        site->shape == p->shape && !site->holder_shape) {
+-                        uint32_t offset = site->prop_offset;
++                        site->shape_id == p->shape->shape_id &&
++                        !site->holder_id && site->prop_offset < RDI_POLY) {
++                        uint32_t offset = site->prop_offset & RDI_PAYLOAD_MASK;
+                         JSShapeProperty *prs = &get_shape_prop(p->shape)[offset];
+                         if ((prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) == JS_PROP_WRITABLE) {
+                             set_value(ctx, &p->prop[offset].u.value, sp[-1]);
+--- a/read_ic_opcodes.inc
++++ b/read_ic_opcodes.inc
+@@ -14,23 +14,35 @@
+         if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {            \
+             p = JS_VALUE_GET_OBJ(obj);                                  \
+             if (p->class_id == JS_CLASS_OBJECT && !p->is_exotic) {        \
+-                if (keep && site->holder_shape) {                       \
++                if (keep && site->holder_id) {                       \
+                     JSObject *holder = p->shape->proto;                 \
+-                    if (site->shape == p->shape && holder &&            \
++                    if (site->shape_id == p->shape->shape_id && holder &&            \
+                         holder->class_id == JS_CLASS_OBJECT && !holder->is_exotic && \
+-                        site->holder_shape == holder->shape) {          \
++                        site->holder_id == holder->shape->shape_id) {          \
+                         val = JS_DupValue(ctx, holder->prop[site->prop_offset].u.value); \
+                         goto name ## _done;                            \
+                     }                                                  \
+                     offset = UINT32_MAX;                               \
+-                } else {                                               \
+-                    offset = rdi_probe(site, p->shape RDI_DARG(d));      \
+-                }                                                      \
++                } else if (keep || site->shape_id) {                        \
++                    offset = rdi_probe(site, p->shape->shape_id RDI_DARG(d));\
++                } else {                                                    \
++                    offset = UINT32_MAX;                                    \
++                }                                                           \
+                 if (offset != UINT32_MAX) {                             \
+                     RDI_COUNT(hits);                                   \
++                    if (!keep)                                              \
++                        offset = rdi_own_offset(site);                      \
+                     val = JS_DupValue(ctx, p->prop[offset].u.value);     \
+                     goto name ## _done;                                \
+                 }                                                       \
++                if (!keep && (site->prop_offset & RDI_STATE_MASK) == RDI_POLY) {\
++                    offset = rdi_poly_probe(b, site, p->shape->shape_id);   \
++                    if (offset != UINT32_MAX) {                             \
++                        RDI_COUNT(hits);                                    \
++                        val = JS_DupValue(ctx, p->prop[offset].u.value);    \
++                        goto name ## _done;                                 \
++                    }                                                       \
++                }                                                           \
+                 RDI_COUNT(shape_misses);                               \
+             }                                                           \
+         }                                                               \
+@@ -51,14 +63,18 @@
+                         if (keep && p == origin->shape->proto &&       \
+                             origin->class_id == JS_CLASS_OBJECT && !origin->is_exotic && \
+                             p->class_id == JS_CLASS_OBJECT && !p->is_exotic && \
+-                            origin->shape->is_hashed && p->shape->is_hashed) \
++                            origin->shape->shape_id != SHAPE_ID_UNCACHEABLE && p->shape->shape_id != SHAPE_ID_UNCACHEABLE) \
+                             v6_proto_update(ctx, site, origin->shape, p->shape, pr - p->prop); \
+                     }                                                  \
+                     else if (p->class_id != JS_CLASS_OBJECT || p->is_exotic) { RDI_REASON(special); } \
+-                    else if (!p->shape->is_hashed) { RDI_REASON(unhashed); } \
++                    else if (p->shape->shape_id == SHAPE_ID_UNCACHEABLE) { RDI_REASON(unhashed); } \
+                     else {                                              \
+                         RDI_REASON(own_miss);                           \
+-                        rdi_update(ctx, site, p->shape, pr - p->prop RDI_DARG(d)); \
++                        if (keep) {                                         \
++                            rdi_update(ctx, site, p->shape, pr - p->prop RDI_DARG(d));\
++                        } else {                                            \
++                            rdi_own_miss(ctx, b, site, p->shape->shape_id, pr - p->prop);\
++                        }                                                   \
+                     }                                                   \
+                     break;                                              \
+                 }                                                       \
+--- a/read_ic_runtime.inc
++++ b/read_ic_runtime.inc
+@@ -2,52 +2,30 @@
+ #ifdef READ_IC_DIAGNOSTIC
+ #include "read_ic_diag.h"
+ #endif
+-static force_inline uint32_t rdi_probe(ReadICSite *s, JSShape *shape RDI_DPARAM)
++#include "poly_runtime.inc"
++
++static force_inline uint32_t rdi_probe(ReadICSite *s, uint32_t id RDI_DPARAM)
+ {
+-#if RDI_CAPACITY == 1
+     RDI_COUNT(comparisons);
+-    if (s->shape == shape)
+-        return s->prop_offset;
+-#else
+-    unsigned i, first = s->recent;
+-    RDI_COUNT(comparisons);
+-    if (s->shape[first] == shape)
+-        return s->prop_offset[first];
+-    for (unsigned k = 1; k < 4; k++) {
+-        i = (first + k) & 3;
+-        RDI_COUNT(comparisons);
+-        if (s->shape[i] == shape) {
+-            s->recent = i;
+-            return s->prop_offset[i];
+-        }
+-    }
+-#endif
+-    return UINT32_MAX;
++    return s->shape_id == id ? s->prop_offset : UINT32_MAX;
+ }
++
+ static force_inline void rdi_update(JSContext *ctx, ReadICSite *s,
+                                     JSShape *shape, uint32_t offset RDI_DPARAM)
+ {
+     RDI_COUNT(updates);
+-    JSShape *old = s->shape, *old_holder = s->holder_shape;
+-    js_dup_shape(shape);
+-    s->shape = shape;
+-    s->holder_shape = NULL;
++    s->shape_id = shape->shape_id;
++    s->holder_id = 0;
+     s->prop_offset = offset;
+-    js_free_shape_null(ctx->rt, old_holder);
+-    js_free_shape_null(ctx->rt, old);
+ }
+-static void v6_proto_update(JSContext *ctx, ReadICSite *s, JSShape *receiver,
+-                            JSShape *holder, uint32_t offset)
++
++static force_inline void v6_proto_update(JSContext *ctx, ReadICSite *s,
++                                        JSShape *receiver, JSShape *holder,
++                                        uint32_t offset)
+ {
+-    JSShape *old = s->shape, *old_holder = s->holder_shape;
+-    js_dup_shape(receiver);
+-    js_dup_shape(holder);
+-    /* Publish before releases that can enter native finalizers. */
+-    s->shape = receiver;
+-    s->holder_shape = holder;
++    s->shape_id = receiver->shape_id;
++    s->holder_id = holder->shape_id;
+     s->prop_offset = offset;
+-    js_free_shape_null(ctx->rt, old_holder);
+-    js_free_shape_null(ctx->rt, old);
+ }
+ 
+ static void rdi_free(JSRuntime *rt, JSFunctionBytecode *b)
+@@ -56,13 +34,6 @@
+     for (i = 0; i < b->read_ic_count; i++) {
+         ReadICSite *s = &b->read_ic_sites[i];
+         JS_FreeAtomRT(rt, s->atom);
+-#if RDI_CAPACITY == 1
+-        js_free_shape_null(rt, s->holder_shape);
+-        js_free_shape_null(rt, s->shape);
+-#else
+-        for (unsigned j = 0; j < 4; j++)
+-            js_free_shape_null(rt, s->shape[j]);
+-#endif
+     }
+ #ifdef READ_IC_DIAGNOSTIC
+     rdi_diag_release(b);
+@@ -71,6 +42,8 @@
+         js_free_rt(rt, b->byte_code_buf);
+         b->byte_code_buf = NULL;
+     }
++    js_free_rt(rt, b->read_ic_pool);
++    b->read_ic_pool = NULL;
+     b->read_ic_sites = NULL;
+     b->read_ic_count = 0;
+ }
+--- a/read_ic_types.h
++++ b/read_ic_types.h
+@@ -1,22 +1,13 @@
+ /* Experimental per-final-read-site IC. No QuickJS-NG runtime code imported. */
+ #include "read_ic_config.h"
+-#if RDI_CAPACITY == 1
++/* One cached read. An inherited read stores both receiver and holder IDs. */
+ typedef struct ReadICSite {
+-    JSShape *shape;
+-    JSShape *holder_shape;
++    uint32_t shape_id;
++    uint32_t holder_id;
+     uint32_t prop_offset;
+     JSAtom atom;
+ } ReadICSite;
+-#elif RDI_CAPACITY == 4
+-typedef struct ReadICSite {
+-    JSShape *shape[4];
+-    uint32_t prop_offset[4];
+-    JSAtom atom;
+-    uint8_t recent, victim;
+-} ReadICSite;
+-#else
+-#error unsupported read IC capacity
+-#endif
++_Static_assert(sizeof(ReadICSite) == 16, "compact single-slot read record");
+ typedef struct RDIFunctionDiag RDIFunctionDiag;
+ #ifdef READ_IC_DIAGNOSTIC
+ #define RDI_DPARAM , RDICounters *d
+--- /dev/null
++++ b/poly_runtime.inc
+@@ -0,0 +1,129 @@
++/* One 16-byte inline record. POLY uses prop_offset for the spill index and
++   holder_id for the primary offset. Only non-keep own reads use these tags. */
++#define RDI_STRIKE UINT32_C(0x40000000)
++#define RDI_POLY UINT32_C(0x80000000)
++#define RDI_MEGA UINT32_C(0xc0000000)
++#define RDI_STATE_MASK RDI_MEGA
++#define RDI_PAYLOAD_MASK (RDI_STRIKE - 1)
++
++typedef struct ReadPolyEntry {
++    uint32_t ids[4];
++    uint32_t offsets[4];
++} ReadPolyEntry;
++
++struct ReadPolyPool {
++    uint32_t count;
++    uint32_t capacity;
++    ReadPolyEntry entries[];
++};
++
++#ifndef POLY_COUNT
++#define POLY_COUNT(name) ((void)0)
++#endif
++
++static force_inline uint32_t rdi_own_offset(ReadICSite *site)
++{
++    uint32_t encoded = site->prop_offset;
++    if (likely(encoded < RDI_STRIKE))
++        return encoded;
++    if (encoded < RDI_POLY) {
++        site->prop_offset = encoded & RDI_PAYLOAD_MASK;
++        POLY_COUNT(W_STRIKE_CLEAR);
++        return encoded & RDI_PAYLOAD_MASK;
++    }
++    /* MEGA has shape_id=0 and cannot call this helper. */
++    return site->holder_id;
++}
++
++static force_inline uint32_t rdi_poly_probe(JSFunctionBytecode *b, ReadICSite *site, uint32_t id)
++{
++    ReadPolyEntry *entry = &b->read_ic_pool->entries[site->prop_offset & RDI_PAYLOAD_MASK];
++    POLY_COUNT(W_POLY_PROBE);
++    /* Index zero is the primary, already checked by the caller. */
++    for (unsigned i = 1; i < 4; i++) {
++        if (entry->ids[i] == id) {
++            POLY_COUNT(W_POLY_HIT);
++            return entry->offsets[i];
++        }
++    }
++    return UINT32_MAX;
++}
++
++static no_inline uint32_t rdi_poly_new(JSRuntime *rt, JSFunctionBytecode *b)
++{
++    ReadPolyPool *pool = b->read_ic_pool;
++    uint32_t count = pool ? pool->count : 0;
++    uint32_t capacity = pool ? pool->capacity : 0;
++    if (count == capacity) {
++        size_t limit = (SIZE_MAX - sizeof(*pool)) / sizeof(ReadPolyEntry);
++        if (limit > RDI_STRIKE)
++            limit = RDI_STRIKE;
++        if (count >= limit)
++            return UINT32_MAX;
++        size_t next = capacity ? (size_t)capacity * 2 : 1;
++        if (next > limit)
++            next = limit;
++        pool = js_realloc_rt(rt, pool, sizeof(*pool) + next * sizeof(ReadPolyEntry));
++        if (!pool)
++            return UINT32_MAX;
++        pool->count = count;
++        pool->capacity = next;
++        b->read_ic_pool = pool;
++        POLY_COUNT(W_POOL_GROW);
++    }
++    return pool->count++;
++}
++
++static no_inline void rdi_own_miss(JSContext *ctx, JSFunctionBytecode *b, ReadICSite *site,
++                                  uint32_t id, uint32_t offset)
++{
++    uint32_t state = site->prop_offset & RDI_STATE_MASK;
++    if (state == RDI_MEGA) {
++        POLY_COUNT(W_MEGA_BYPASS);
++        return;
++    }
++    if (state == RDI_POLY) {
++        ReadPolyEntry *entry = &b->read_ic_pool->entries[site->prop_offset & RDI_PAYLOAD_MASK];
++        for (unsigned i = 1; i < 4; i++) {
++            if (!entry->ids[i]) {
++                entry->ids[i] = id;
++                entry->offsets[i] = offset;
++                POLY_COUNT(W_POLY_ADD);
++                POLY_COUNT(W_RDI_UPDATE);
++                return;
++            }
++        }
++        site->shape_id = 0;
++        site->holder_id = 0;
++        site->prop_offset = RDI_MEGA;
++        POLY_COUNT(W_MEGA_ENTER);
++        POLY_COUNT(W_RDI_UPDATE);
++        return;
++    }
++    if (!site->shape_id) {
++        site->shape_id = id;
++        site->prop_offset = offset;
++        POLY_COUNT(W_RDI_UPDATE);
++        return;
++    }
++    if (state == 0) {
++        site->prop_offset |= RDI_STRIKE;
++        POLY_COUNT(W_STRIKE_SET);
++        return;
++    }
++
++    uint32_t primary_offset = site->prop_offset & RDI_PAYLOAD_MASK;
++    uint32_t index = rdi_poly_new(ctx->rt, b);
++    if (index == UINT32_MAX) {
++        site->prop_offset = primary_offset;
++        POLY_COUNT(W_POOL_OOM);
++        return;
++    }
++    b->read_ic_pool->entries[index] = (ReadPolyEntry) {
++        {site->shape_id, id, 0, 0}, {primary_offset, offset, 0, 0}
++    };
++    site->holder_id = primary_offset;
++    site->prop_offset = RDI_POLY | index;
++    POLY_COUNT(W_POLY_UPGRADE);
++    POLY_COUNT(W_RDI_UPDATE);
++}

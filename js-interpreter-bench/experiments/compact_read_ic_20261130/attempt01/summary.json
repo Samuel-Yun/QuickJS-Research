@@ -1,0 +1,24 @@
+{
+  "parent_source": "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/read_ic_2slot_20261130/attempt01/analysis/comparison.csv",
+  "parent_sha256": "d4ca2d96af9d87442c71ad578344b7caaee3efd64f49f492ce33e4307eb88983",
+  "suites": {
+    "octane": {
+      "GM": {
+        "SPARSE_ms": 47.32990172804959,
+        "READ_IC_2SLOT_ms": 48.336961687363605,
+        "COMPACT_READ_IC_MRU_ms": 47.49768234815011
+      },
+      "vs_READ_IC_2SLOT_percent": -1.7363096684517187,
+      "vs_SPARSE_percent": 0.35449179899962324
+    },
+    "sunspider": {
+      "GM": {
+        "SPARSE_ms": 11.848695556038006,
+        "READ_IC_2SLOT_ms": 12.114758262872169,
+        "COMPACT_READ_IC_MRU_ms": 12.096845733116137
+      },
+      "vs_READ_IC_2SLOT_percent": -0.1478570960093184,
+      "vs_SPARSE_percent": 2.0943248639017975
+    }
+  }
+}

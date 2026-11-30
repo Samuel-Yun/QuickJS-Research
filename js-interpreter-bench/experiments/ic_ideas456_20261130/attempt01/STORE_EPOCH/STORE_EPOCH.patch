@@ -1,0 +1,605 @@
+--- a/edge_strong_helpers.inc
++++ b/edge_strong_helpers.inc
+@@ -3,7 +3,7 @@
+  * stay immutable and hashed. Entries are external GC roots through their RC,
+  * not GC objects, and are cleared before runtime's final cycle collection.
+  */
+-_Static_assert(sizeof(JSShape)==56,"shape layout unchanged");
++_Static_assert(sizeof(JSShape)==64,"64-bit shape with inline ID");
+ _Static_assert(sizeof(ExEdge)==24,"entry size");
+ static JSShape *ex_edge_lookup(JSRuntime *rt,JSShape *from,JSAtom atom,int flags)
+ {
+--- a/quickjs-opcode.h
++++ b/quickjs-opcode.h
+@@ -369,6 +369,7 @@
+ DEF(v6_get_arg0, 1, 0, 1, none)
+ DEF(put_field_shared, 5, 2, 0, u32)
+ DEF(four_ctor,3,0,0,u16)
++DEF(put_field_sti,5,2,0,u32)
+ #undef DEF
+ #undef def
+ #endif  /* DEF */
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -392,6 +392,9 @@
+     void *user_opaque;
+     ExEdge transition_edges[32];
+     uint8_t transition_edges_disabled;
++    uint32_t next_shape_id;
++    uint32_t proto_epoch[64];
++    uint32_t proto_epoch_all;
+ };
+ 
+ static void ex_edge_clear(JSRuntime *rt);
+@@ -689,6 +692,8 @@
+ } JSFunctionKindEnum;
+ 
+ #include "read_ic_types.h"
++#define STORE_TRANSITION_ENABLED 1
++#include "store_transition_types.h"
+ 
+ typedef struct FourSite FourSite;
+ typedef struct JSFunctionBytecode {
+@@ -722,6 +727,8 @@
+     JSValue *cpool; /* constant pool (self pointer) */
+     int cpool_count;
+     int closure_var_count;
++    StoreSite *store_sites;
++    uint32_t store_count;
+     ReadICSite *read_ic_sites;
+     uint32_t read_ic_count;
+     uint8_t read_ic_ready;
+@@ -1000,6 +1007,7 @@
+     int deleted_prop_count;
+     JSShape *shape_hash_next; /* in JSRuntime.shape_hash[h] list */
+     JSObject *proto;
++    uint32_t shape_id; /* valid only for a published hashed layout */
+     uint32_t hash_table[]; /* prop_hash_mask + 1 elements */
+     /* followed by JSShapeProperty prop[prop_size]; */
+ };
+@@ -1022,6 +1030,7 @@
+     uint8_t has_immutable_prototype : 1; /* cannot modify the prototype */
+     uint8_t tmp_mark : 1; /* used in JS_WriteObjectRec() */
+     uint8_t is_HTMLDDA : 1; /* specific annex B IsHtmlDDA behavior */
++    uint8_t is_prototype : 1;
+     uint16_t class_id; /* see JS_CLASS_x */
+     /* count the number of weak references to this object. The object
+        structure is freed only if header.ref_count = 0 and
+@@ -1293,6 +1302,10 @@
+ static BOOL js_same_value_zero(JSContext *ctx, JSValueConst op1, JSValueConst op2);
+ static JSValue JS_ToObject(JSContext *ctx, JSValueConst val);
+ static JSValue JS_ToObjectFree(JSContext *ctx, JSValue val);
++static JSProperty *add_property_observed(JSContext *ctx, JSObject *p,
++    JSAtom prop, int prop_flags, StoreObservation *observation);
++static void st_capture(JSContext *ctx, StoreObservation *o, JSObject *p,
++    JSShape *from, JSShape *to, JSAtom atom, int flags);
+ static JSProperty *add_property(JSContext *ctx,
+                                 JSObject *p, JSAtom prop, int prop_flags);
+ static void free_property(JSRuntime *rt, JSProperty *pr, int prop_flags);
+@@ -5220,6 +5233,10 @@
+     return 0;
+ }
+ 
++/* Zero is an empty IC slot. UINT32_MAX is an uncacheable shape.
++   IDs are local to a runtime, and exhaustion never wraps or reuses an ID. */
++#define SHAPE_ID_UNCACHEABLE UINT32_MAX
++
+ static void js_shape_hash_link(JSRuntime *rt, JSShape *sh)
+ {
+     uint32_t h;
+@@ -5227,6 +5244,8 @@
+     sh->shape_hash_next = rt->shape_hash[h];
+     rt->shape_hash[h] = sh;
+     rt->shape_hash_count++;
++    sh->shape_id = rt->next_shape_id < SHAPE_ID_UNCACHEABLE - 1
++                   ? ++rt->next_shape_id : SHAPE_ID_UNCACHEABLE;
+ }
+ 
+ static void js_shape_hash_unlink(JSRuntime *rt, JSShape *sh)
+@@ -5240,7 +5259,10 @@
+         psh = &(*psh)->shape_hash_next;
+     *psh = sh->shape_hash_next;
+     rt->shape_hash_count--;
+-}
++    sh->shape_id = SHAPE_ID_UNCACHEABLE;
++}
++
++#include "proto_epoch.inc"
+ 
+ /* create a new empty shape with prototype 'proto'. It is not hashed */
+ static inline JSShape *js_new_shape_nohash(JSContext *ctx, JSObject *proto,
+@@ -5254,8 +5276,10 @@
+         return NULL;
+     js_rc(sh)->ref_count = 1;
+     add_gc_object(rt, &sh->header, JS_GC_OBJ_TYPE_SHAPE);
+-    if (proto)
++    if (proto) {
++        proto->is_prototype = 1;
+         JS_DupValue(ctx, JS_MKPTR(JS_TAG_OBJECT, proto));
++    }
+     sh->proto = proto;
+     memset(sh->hash_table, 0, sizeof(sh->hash_table[0]) * hash_size);
+     sh->prop_hash_mask = hash_size - 1;
+@@ -5263,6 +5287,7 @@
+     sh->prop_count = 0;
+     sh->deleted_prop_count = 0;
+     sh->is_hashed = FALSE;
++    sh->shape_id = SHAPE_ID_UNCACHEABLE;
+     return sh;
+ }
+ 
+@@ -5314,6 +5339,7 @@
+     js_rc(sh)->ref_count = 1;
+     add_gc_object(ctx->rt, &sh->header, JS_GC_OBJ_TYPE_SHAPE);
+     sh->is_hashed = FALSE;
++    sh->shape_id = SHAPE_ID_UNCACHEABLE;
+     if (sh->proto) {
+         JS_DupValue(ctx, JS_MKPTR(JS_TAG_OBJECT, sh->proto));
+     }
+@@ -5420,6 +5446,7 @@
+         new_hash_size = 2 * new_hash_size;
+     /* resize the property shapes. Using js_realloc() is not possible in
+        case the GC runs during the allocation */
++    assert(sh->shape_id == SHAPE_ID_UNCACHEABLE);
+     old_sh = sh;
+     sh = js_malloc(ctx, get_shape_size(new_hash_size, new_size));
+     if (!sh)
+@@ -5486,6 +5513,7 @@
+     new_hash_mask = new_hash_size - 1;
+ 
+     /* resize the hash table and the properties */
++    assert(sh->shape_id == SHAPE_ID_UNCACHEABLE);
+     old_sh = sh;
+     sh = js_malloc(ctx, get_shape_size(new_hash_size, new_size));
+     if (!sh)
+@@ -5523,6 +5551,8 @@
+     sh->deleted_prop_count = 0;
+     sh->prop_count = j;
+ 
++    if (unlikely(p->is_prototype))
++        proto_epoch_bump_all(ctx->rt);
+     p->shape = sh;
+     js_free(ctx, old_sh);
+ 
+@@ -5557,10 +5587,6 @@
+             return -1;
+         }
+         sh = *psh;
+-    }
+-    if (sh->is_hashed) {
+-        sh->hash = new_shape_hash;
+-        js_shape_hash_link(rt, sh);
+     }
+     /* Initialize the new shape property.
+        The object property at p->prop[sh->prop_count] is uninitialized */
+@@ -5573,6 +5599,10 @@
+     h = atom & hash_mask;
+     pr->hash_next = sh->hash_table[h];
+     sh->hash_table[h] = sh->prop_count;
++    if (sh->is_hashed) {
++        sh->hash = new_shape_hash;
++        js_shape_hash_link(rt, sh);
++    }
+     return 0;
+ }
+ 
+@@ -5697,6 +5727,7 @@
+     p->has_immutable_prototype = 0;
+     p->tmp_mark = 0;
+     p->is_HTMLDDA = 0;
++    p->is_prototype = 0;
+     p->weakref_count = 0;
+     p->u.opaque = NULL;
+     p->shape = sh;
+@@ -6229,7 +6260,9 @@
+ 
+ #include "read_ic_runtime.inc"
+ #include "four_diag.inc"
++#define XIC_COUNT(i) ((void)0)
+ #include "four_runtime.inc"
++#include "store_transition_runtime.inc"
+ 
+ /* indicate that the object may be part of a function prototype cycle */
+ static void set_cycle_flag(JSContext *ctx, JSValueConst obj)
+@@ -6692,6 +6725,10 @@
+             int i;
+             for(i = 0; i < b->cpool_count; i++) {
+                 JS_MarkValue(rt, b->cpool[i], mark_func);
++            }
++            for (uint32_t si = 0; si < b->store_count; si++) {
++                StoreSite *s = &b->store_sites[si];
++                if (s->to) mark_func(rt, &s->to->header);
+             }
+             for (uint32_t ri = 0; ri < b->read_ic_count; ri++) {
+ #if RDI_CAPACITY == 1
+@@ -8067,10 +8104,15 @@
+     if (js_shape_prepare_update(ctx, p, NULL))
+         return -1;
+     sh = p->shape;
+-    if (sh->proto)
+-        JS_FreeValue(ctx, JS_MKPTR(JS_TAG_OBJECT, sh->proto));
++    JSObject *old_proto = sh->proto;
++    if (proto)
++        proto->is_prototype = 1;
++    if (unlikely(p->is_prototype))
++        proto_epoch_bump_all(ctx->rt);
+     sh->proto = proto;
+-    p->is_std_array_prototype = FALSE; 
++    p->is_std_array_prototype = FALSE;
++    if (old_proto)
++        JS_FreeValue(ctx, JS_MKPTR(JS_TAG_OBJECT, old_proto));
+     return TRUE;
+ }
+ 
+@@ -8270,6 +8312,7 @@
+     /* 'func' shall not modify the object properties 'pr' */
+     val = func(realm, p, prop, pr->u.init.opaque);
+     js_autoinit_free(ctx->rt, pr);
++    proto_epoch_note(ctx->rt, p, prop);
+     prs->flags &= ~JS_PROP_TMASK;
+     pr->u.value = JS_UNDEFINED;
+     if (JS_IsException(val))
+@@ -9265,8 +9308,10 @@
+ 
+ /* Note: the property value is not initialized. Return NULL if memory
+    error. */
+-static JSProperty *add_property(JSContext *ctx,
+-                                JSObject *p, JSAtom prop, int prop_flags)
++static JSProperty *add_property(JSContext *ctx, JSObject *p, JSAtom prop, int flags)
++{ return add_property_observed(ctx, p, prop, flags, NULL); }
++static JSProperty *add_property_observed(JSContext *ctx,
++    JSObject *p, JSAtom prop, int prop_flags, StoreObservation *observation)
+ {
+     JSShape *sh, *new_sh;
+ 
+@@ -9303,6 +9348,7 @@
+             if (new_sh) ex_edge_fill(ctx->rt,sh,prop,prop_flags,new_sh);
+         }
+         if (new_sh) {
++            st_capture(ctx, observation, p, sh, new_sh, prop, prop_flags);
+             /* matching shape found: use it */
+             /*  the property array may need to be resized */
+             if (new_sh->prop_size != sh->prop_size) {
+@@ -9319,6 +9365,7 @@
+ #ifdef FOUR_DIAG
+     four_ctor_switch();
+ #endif
++            proto_epoch_note(ctx->rt, p, prop);
+             p->shape = js_dup_shape(new_sh);
+             js_free_shape(ctx->rt, sh);
+             return &p->prop[new_sh->prop_count - 1];
+@@ -9340,6 +9387,7 @@
+     assert(js_rc(p->shape)->ref_count == 1);
+     if (add_shape_property(ctx, &p->shape, p, prop, prop_flags))
+         return NULL;
++    proto_epoch_note(ctx->rt, p, prop);
+     return &p->prop[p->shape->prop_count - 1];
+ }
+ 
+@@ -9440,6 +9488,7 @@
+             if (js_shape_prepare_update(ctx, p, &pr))
+                 return -1;
+             sh = p->shape;
++            proto_epoch_note(ctx->rt, p, atom);
+             /* remove property */
+             if (lpr) {
+                 lpr = get_shape_prop(sh) + lpr_idx;
+@@ -9766,7 +9815,10 @@
+    JS_PROP_THROW_STRICT. 'this_obj' is the receiver. If obj !=
+    this_obj, then obj must be an object (Reflect.set case). */
+ int JS_SetPropertyInternal(JSContext *ctx, JSValueConst obj,
+-                           JSAtom prop, JSValue val, JSValueConst this_obj, int flags)
++    JSAtom prop, JSValue val, JSValueConst this_obj, int flags)
++{ return js_set_property_observed(ctx, obj, prop, val, this_obj, flags, NULL); }
++static int js_set_property_observed(JSContext *ctx, JSValueConst obj,
++    JSAtom prop, JSValue val, JSValueConst this_obj, int flags, StoreObservation *observation)
+ {
+     JSObject *p, *p1;
+     JSShapeProperty *prs;
+@@ -9986,7 +10038,7 @@
+         } else {
+             if (unlikely(p->class_id == JS_CLASS_GLOBAL_OBJECT))
+                 goto generic_create_prop;
+-            pr = add_property(ctx, p, prop, JS_PROP_C_W_E);
++            pr = add_property_observed(ctx, p, prop, JS_PROP_C_W_E, observation);
+             if (unlikely(!pr)) {
+                 JS_FreeValue(ctx, val);
+                 return -1;
+@@ -10437,6 +10489,7 @@
+     if (flags != (*pprs)->flags) {
+         if (js_shape_prepare_update(ctx, p, pprs))
+             return -1;
++        proto_epoch_note(ctx->rt, p, (*pprs)->atom);
+         (*pprs)->flags = flags;
+     }
+     return 0;
+@@ -10515,6 +10568,7 @@
+                 if ((prs->flags & JS_PROP_TMASK) != JS_PROP_GETSET) {
+                     if (js_shape_prepare_update(ctx, p, &prs))
+                         return -1;
++                    proto_epoch_note(ctx->rt, p, prop);
+                     /* convert to getset */
+                     if ((prs->flags & JS_PROP_TMASK) == JS_PROP_VARREF) {
+                         if (unlikely(p->class_id == JS_CLASS_GLOBAL_OBJECT)) {
+@@ -10525,6 +10579,7 @@
+                     } else {
+                         JS_FreeValue(ctx, pr->u.value);
+                     }
++                    proto_epoch_note(ctx->rt, p, prop);
+                     prs->flags = (prs->flags &
+                                   (JS_PROP_CONFIGURABLE | JS_PROP_ENUMERABLE)) |
+                         JS_PROP_GETSET;
+@@ -10572,10 +10627,12 @@
+                             free_var_ref(ctx->rt, var_ref);
+                         return -1;
+                     }
++                    proto_epoch_note(ctx->rt, p, prop);
+                     if (pr->u.getset.getter)
+                         JS_FreeValue(ctx, JS_MKPTR(JS_TAG_OBJECT, pr->u.getset.getter));
+                     if (pr->u.getset.setter)
+                         JS_FreeValue(ctx, JS_MKPTR(JS_TAG_OBJECT, pr->u.getset.setter));
++                    proto_epoch_note(ctx->rt, p, prop);
+                     if (var_ref) {
+                         prs->flags = (prs->flags & ~JS_PROP_TMASK) |
+                             JS_PROP_VARREF | JS_PROP_WRITABLE;
+@@ -10619,13 +10676,16 @@
+                             return -1;
+                         if (p->class_id == JS_CLASS_GLOBAL_OBJECT) {
+                             pr->u.var_ref->is_const = TRUE; /* mark as read-only */
++                            proto_epoch_note(ctx->rt, p, prop);
+                             prs->flags &= ~JS_PROP_WRITABLE;
+                         } else {
+                             /* if writable is set to false, no longer a
+                                reference (for mapped arguments) */
+                             val1 = JS_DupValue(ctx, *pr->u.var_ref->pvalue);
++                            proto_epoch_note(ctx->rt, p, prop);
+                             free_var_ref(ctx->rt, pr->u.var_ref);
+                             pr->u.value = val1;
++                            proto_epoch_note(ctx->rt, p, prop);
+                             prs->flags &= ~(JS_PROP_TMASK | JS_PROP_WRITABLE);
+                         }
+                     }
+@@ -19360,6 +19420,24 @@
+                                                 JS_PROP_THROW_STRICT);
+                 JS_FreeValue(ctx, obj);
+                 sp -= 2;
++                if (unlikely(ret < 0)) goto exception;
++            }
++            BREAK;
++
++        CASE(OP_put_field_sti):
++            {
++                StoreSite *site = &b->store_sites[get_u32(pc)];
++                JSValue obj = sp[-2];
++                pc += 4;
++                StDiag *d = NULL;
++                XIC_COUNT(W_IC_WRITE);
++                if (st_try(ctx, site, obj, sp[-1], d)) {
++                    JS_FreeValue(ctx, obj); sp -= 2; BREAK;
++                }
++                sf->cur_pc = pc;
++                XIC_COUNT(W_IC_FALLBACK);
++                int ret = st_slow(ctx, site, d, obj, site->atom, sp[-1]);
++                JS_FreeValue(ctx, obj); sp -= 2;
+                 if (unlikely(ret < 0)) goto exception;
+             }
+             BREAK;
+@@ -32340,7 +32418,10 @@
+ }
+ 
+ #include "four_prepare.inc"
++#define rdi_prepare rdi_prepare_inner
+ #include "read_ic_prepare.inc"
++#undef rdi_prepare
++#include "store_transition_prepare.inc"
+ 
+ static void free_bytecode_atoms(JSRuntime *rt,
+                                 const uint8_t *bc_buf, int bc_len,
+@@ -36527,6 +36608,7 @@
+     if (b->byte_code_buf)
+         free_bytecode_atoms(rt, b->byte_code_buf, b->byte_code_len, TRUE);
+     for(uint32_t fi=0;fi<b->four_count;fi++){FourSite*ss=&b->four_sites[fi];JS_FreeValueRT(rt,ss->negative);FullPlan*fs=ss->plan;if(fs){JS_FreeValueRT(rt,fs->callee);js_free_shape_null(rt,fs->initial);js_free_shape_null(rt,fs->final);js_free_rt(rt,fs);}}
++    st_free(rt, b);
+     rdi_free(rt, b);
+ 
+     if (b->vardefs) {
+@@ -37965,6 +38047,10 @@
+     pos = 0;
+     while (pos < bc_len) {
+         op = bc_buf[pos];
++        if (op == OP_put_field_sti) {
++            StoreSite *site = &b->store_sites[get_u32(bc_buf+pos+1)];
++            op = OP_put_field; bc_buf[pos] = op; put_u32(bc_buf+pos+1, site->atom);
++        }
+         if(op==OP_four_ctor){FourSite*fs=&b->four_sites[get_u16(bc_buf+pos+1)];op=OP_call_constructor;bc_buf[pos]=op;put_u16(bc_buf+pos+1,fs->argc);}
+         if (op == OP_v6_get_loc0) { op = OP_get_loc0; bc_buf[pos] = op; }
+         if (op == OP_v6_get_arg0) { op = OP_get_arg0; bc_buf[pos] = op; }
+@@ -38876,7 +38962,7 @@
+     pos = 0;
+     while (pos < bc_len) {
+         op = bc_buf[pos];
+-        if (op == OP_four_ctor || op == OP_get_field_rdi || op == OP_get_field2_rdi ||
++        if (op == OP_put_field_sti || op == OP_four_ctor || op == OP_get_field_rdi || op == OP_get_field2_rdi ||
+             op == OP_v6_get_loc0 || op == OP_v6_get_arg0) {
+             b->byte_code_len = pos;
+             JS_ThrowSyntaxError(s->ctx, "runtime read IC opcode in serialized bytecode");
+--- /dev/null
++++ b/proto_epoch.inc
+@@ -0,0 +1,22 @@
++/* UINT32_MAX is permanent saturation. No recorded epoch can match it. */
++static inline void proto_epoch_bump(uint32_t *epoch)
++{
++    if (*epoch != UINT32_MAX)
++        ++*epoch;
++}
++
++static inline void proto_epoch_note(JSRuntime *rt, JSObject *obj, JSAtom atom)
++{
++    if (unlikely(obj->is_prototype)) {
++        proto_epoch_bump(&rt->proto_epoch[atom & 63]);
++        proto_epoch_bump(&rt->proto_epoch_all);
++    }
++}
++
++/* Link change or slot compaction may affect any cached name. */
++static no_inline void proto_epoch_bump_all(JSRuntime *rt)
++{
++    for (unsigned i = 0; i != 64; i++)
++        proto_epoch_bump(&rt->proto_epoch[i]);
++    proto_epoch_bump(&rt->proto_epoch_all);
++}
+--- /dev/null
++++ b/store_transition_types.h
+@@ -0,0 +1,11 @@
++typedef struct StoreSite {
++    JSShape *to;
++    JSAtom atom;
++    uint32_t src_id, offset, epoch;
++} StoreSite;
++typedef struct StDiag StDiag;
++typedef struct StoreObservation {
++    StoreSite learned;
++    StoreSite *target;
++} StoreObservation;
++_Static_assert(sizeof(StoreSite) == 24, "store record size");
+--- /dev/null
++++ b/store_transition_runtime.inc
+@@ -0,0 +1,95 @@
++/* Learned at the same-capacity reuse arm of add_property. Only the target
++   shape is retained. The source ID and watched prototype epoch are weak. */
++static BOOL st_chain(JSShape *from, JSAtom atom)
++{
++    for (JSObject *p = from->proto; p; p = p->shape->proto) {
++        JSProperty *pr;
++        if (p->class_id != JS_CLASS_OBJECT || p->is_exotic || !p->is_prototype)
++            return FALSE;
++        JSShapeProperty *desc = find_own_property(&pr, p, atom);
++        if (desc)
++            return (desc->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) == JS_PROP_WRITABLE;
++    }
++    return TRUE;
++}
++
++static void st_capture(JSContext *ctx, StoreObservation *o, JSObject *p,
++                       JSShape *from, JSShape *to, JSAtom atom, int flags)
++{
++    if (!o || !o->target)
++        return;
++    XIC_COUNT(W_IC_CANDIDATE);
++    uint32_t epoch = ctx->rt->proto_epoch[atom & 63];
++    uint32_t numeric;
++    if (p->class_id != JS_CLASS_OBJECT || p->is_exotic || !p->extensible ||
++        p->is_prototype || epoch == UINT32_MAX ||
++        from->shape_id == SHAPE_ID_UNCACHEABLE || !to->is_hashed ||
++        flags != JS_PROP_C_W_E || JS_AtomIsArrayIndex(ctx, &numeric, atom) ||
++        from->deleted_prop_count || to->deleted_prop_count || from->proto != to->proto ||
++        from->prop_size != to->prop_size || to->prop_count != from->prop_count + 1 ||
++        to->prop_count > from->prop_size)
++        return;
++    JSShapeProperty *a = get_shape_prop(from), *b = get_shape_prop(to);
++    for (int i = 0; i < from->prop_count; ++i) {
++        if (a[i].atom == atom || a[i].atom != b[i].atom || a[i].flags != b[i].flags)
++            return;
++    }
++    if (b[from->prop_count].atom != atom || b[from->prop_count].flags != JS_PROP_C_W_E ||
++        !st_chain(from, atom))
++        return;
++    o->learned = (StoreSite){js_dup_shape(to), atom, from->shape_id, from->prop_count, epoch};
++}
++
++static force_inline BOOL st_try(JSContext *ctx, StoreSite *s, JSValueConst obj, JSValue val, StDiag *d)
++{
++    if (JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT)
++        return FALSE;
++    JSObject *p = JS_VALUE_GET_OBJ(obj);
++    JSShape *old = p->shape;
++    JSShape *to = s->to;
++    if (p->class_id != JS_CLASS_OBJECT || p->is_exotic || !p->extensible ||
++        !to || old->shape_id != s->src_id || old->prop_size < to->prop_size)
++        return FALSE;
++    if (ctx->rt->proto_epoch[s->atom & 63] != s->epoch) {
++        XIC_COUNT(W_IC_INVALIDATE);
++        return FALSE;
++    }
++    proto_epoch_note(ctx->rt, p, s->atom);
++    p->shape = js_dup_shape(to);
++    p->prop[s->offset].u.value = val;
++    XIC_COUNT(W_IC_HIT);
++    js_free_shape(ctx->rt, old);
++    return TRUE;
++}
++
++static int js_set_property_observed(JSContext *ctx, JSValueConst obj, JSAtom prop,
++    JSValue val, JSValueConst this_obj, int flags, StoreObservation *observation);
++
++static no_inline int st_slow(JSContext *ctx, StoreSite *site, StDiag *d,
++                             JSValueConst obj, JSAtom atom, JSValue val)
++{
++    StoreObservation o = {0};
++    o.target = site;
++    int ret = js_set_property_observed(ctx, obj, atom, val, obj, JS_PROP_THROW_STRICT, &o);
++    if (o.learned.to) {
++        if (ret > 0 && o.learned.epoch == ctx->rt->proto_epoch[atom & 63]) {
++            JSShape *old = site->to;
++            *site = o.learned;
++            XIC_COUNT(W_IC_FILL);
++            js_free_shape_null(ctx->rt, old);
++        } else {
++            js_free_shape(ctx->rt, o.learned.to);
++        }
++    }
++    return ret;
++}
++
++static void st_free(JSRuntime *rt, JSFunctionBytecode *b)
++{
++    for (uint32_t i = 0; i < b->store_count; ++i) {
++        StoreSite *s = &b->store_sites[i];
++        js_free_shape_null(rt, s->to);
++        JS_FreeAtomRT(rt, s->atom);
++    }
++    js_free_rt(rt, b->store_sites);
++}
+--- /dev/null
++++ b/store_transition_prepare.inc
+@@ -0,0 +1,40 @@
++/* Runs after the original read/four preparation, leaving shared writes alone.
++ * Same-length replacement keeps every branch/exception/debug entry valid. */
++static void st_prepare(JSContext *ctx, JSFunctionBytecode *b)
++{
++    /* Keep every body understood by the frozen whole-constructor parser in
++     * its original representation. The store IC supplements other bodies. */
++    FourRecipe recipe;
++    if (plan_recipe(b, &recipe)) return;
++    uint32_t count = 0, index = 0;
++    for (int pos = 0, op; pos < b->byte_code_len; pos += short_opcode_info(op).size) {
++        op = b->byte_code_buf[pos]; if (op == OP_put_field) count++;
++    }
++    if (!count) return;
++    StoreSite *sites = js_mallocz_rt(ctx->rt, (size_t)count * sizeof(*sites));
++    if (!sites) return; /* optional, no pending exception */
++    if (!b->read_ic_sites) {
++        size_t size = ((size_t)b->byte_code_len + 7) & ~(size_t)7;
++        uint8_t *copy = js_mallocz_rt(ctx->rt, size);
++        if (!copy) { js_free_rt(ctx->rt, sites); return; }
++        memcpy(copy, b->byte_code_buf, b->byte_code_len);
++        b->byte_code_buf = copy;
++        b->read_ic_sites = (ReadICSite *)(copy + size); /* zero read records */
++    }
++    b->store_sites = sites; b->store_count = count;
++    for (int pos = 0, op; pos < b->byte_code_len; pos += short_opcode_info(op).size) {
++        uint8_t *pc = b->byte_code_buf + pos; op = *pc;
++        if (op == OP_put_field) {
++            /* Transfer this opcode's existing atom reference to its record. */
++            sites[index].atom = get_u32(pc + 1);
++            *pc = OP_put_field_sti; put_u32(pc + 1, index++);
++        }
++    }
++    assert(index == count);
++}
++static int rdi_prepare(JSContext *ctx, JSFunctionBytecode *b)
++{
++    int ret = rdi_prepare_inner(ctx, b);
++    if (ret == 0) st_prepare(ctx, b);
++    return ret;
++}
