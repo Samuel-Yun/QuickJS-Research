@@ -1,0 +1,17 @@
+{
+  "N": 126000000,
+  "diagnostic_N": 99999,
+  "repeats": 1,
+  "CPU": 2,
+  "warmup_reads": 24,
+  "clock": "native performance.now",
+  "locale": "C",
+  "timezone": "Asia/Shanghai",
+  "order": [
+    "READ_IC_2SLOT",
+    "A",
+    "SPARSE"
+  ],
+  "setup_and_validation_excluded": true,
+  "note": "ABC uses modulo 3, preceding AB used bitwise and 1; compare versions within each input."
+}

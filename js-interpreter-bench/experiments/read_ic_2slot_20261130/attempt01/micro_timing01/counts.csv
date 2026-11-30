@@ -1,0 +1,5 @@
+mode,label,logical_reads,arg0_fuse_hit,arg0_fuse_miss,rdi_own_hit,secondary_probe,secondary_hit,rdi_fallback,rdi_own_update
+stable,SPARSE,100000,100000,0,0,0,0,0,0
+stable,READ_IC_2SLOT,100000,100000,0,0,0,0,0,0
+alternating,SPARSE,100000,0,100000,0,0,0,100000,100000
+alternating,READ_IC_2SLOT,100000,50000,50000,0,50000,50000,0,0
