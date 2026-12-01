@@ -1,0 +1,126 @@
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -6227,6 +6227,8 @@
+     return NULL;
+ }
+ 
++#define REF_COUNT(i) ((void)0)
++#define XIC_COUNT(i) ((void)0)
+ #include "read_ic_runtime.inc"
+ #include "four_diag.inc"
+ #include "four_runtime.inc"
+@@ -19344,7 +19346,7 @@
+                 if (JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT) {
+                     JSObject *p = JS_VALUE_GET_OBJ(obj);
+                     if (p->class_id == JS_CLASS_OBJECT && !p->is_exotic &&
+-                        site->shape == p->shape && !site->holder_shape) {
++                        site->shape == p->shape && site->secondary_offset != UINT16_MAX) {
+                         uint32_t offset = site->prop_offset;
+                         JSShapeProperty *prs = &get_shape_prop(p->shape)[offset];
+                         if ((prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) == JS_PROP_WRITABLE) {
+--- a/read_ic_opcodes.inc
++++ b/read_ic_opcodes.inc
+@@ -31,6 +31,11 @@
+                     val = JS_DupValue(ctx, p->prop[offset].u.value);     \
+                     goto name ## _done;                                \
+                 }                                                       \
++                if (!keep && site->holder_shape == p->shape) {                \
++                    offset = rdi_promote(site);                               \
++                    val = JS_DupValue(ctx, p->prop[offset].u.value);          \
++                    goto name ## _done;                                       \
++                }                                                             \
+                 RDI_COUNT(shape_misses);                               \
+             }                                                           \
+         }                                                               \
+@@ -51,14 +56,21 @@
+                         if (keep && p == origin->shape->proto &&       \
+                             origin->class_id == JS_CLASS_OBJECT && !origin->is_exotic && \
+                             p->class_id == JS_CLASS_OBJECT && !p->is_exotic && \
+-                            origin->shape->is_hashed && p->shape->is_hashed) \
++                            origin->shape->is_hashed && p->shape->is_hashed &&\
++                            pr - p->prop < UINT16_MAX)                        \
+                             v6_proto_update(ctx, site, origin->shape, p->shape, pr - p->prop); \
+                     }                                                  \
+                     else if (p->class_id != JS_CLASS_OBJECT || p->is_exotic) { RDI_REASON(special); } \
+                     else if (!p->shape->is_hashed) { RDI_REASON(unhashed); } \
+                     else {                                              \
+                         RDI_REASON(own_miss);                           \
+-                        rdi_update(ctx, site, p->shape, pr - p->prop RDI_DARG(d)); \
++                        if (pr - p->prop < UINT16_MAX) {                      \
++                            if (keep) {                                       \
++                                rdi_update(ctx, site, p->shape, pr - p->prop RDI_DARG(d));\
++                            } else {                                          \
++                                rdi_update_own(ctx, site, p->shape, pr - p->prop RDI_DARG(d));\
++                            }                                                 \
++                        }                                                     \
+                     }                                                   \
+                     break;                                              \
+                 }                                                       \
+--- a/read_ic_runtime.inc
++++ b/read_ic_runtime.inc
+@@ -32,10 +32,13 @@
+     js_dup_shape(shape);
+     s->shape = shape;
+     s->holder_shape = NULL;
++    s->secondary_offset = 0;
+     s->prop_offset = offset;
+     js_free_shape_null(ctx->rt, old_holder);
+     js_free_shape_null(ctx->rt, old);
+ }
++#include "pointer.inc"
++
+ static void v6_proto_update(JSContext *ctx, ReadICSite *s, JSShape *receiver,
+                             JSShape *holder, uint32_t offset)
+ {
+@@ -45,6 +48,7 @@
+     /* Publish before releases that can enter native finalizers. */
+     s->shape = receiver;
+     s->holder_shape = holder;
++    s->secondary_offset = UINT16_MAX;
+     s->prop_offset = offset;
+     js_free_shape_null(ctx->rt, old_holder);
+     js_free_shape_null(ctx->rt, old);
+--- a/read_ic_types.h
++++ b/read_ic_types.h
+@@ -4,9 +4,10 @@
+ typedef struct ReadICSite {
+     JSShape *shape;
+     JSShape *holder_shape;
+-    uint32_t prop_offset;
++    uint16_t prop_offset, secondary_offset;
+     JSAtom atom;
+ } ReadICSite;
++_Static_assert(sizeof(ReadICSite) == 24, "shared alternate slot");
+ #elif RDI_CAPACITY == 4
+ typedef struct ReadICSite {
+     JSShape *shape[4];
+--- /dev/null
++++ b/pointer.inc
+@@ -0,0 +1,27 @@
++/* Called after both slots miss. Transfer the primary reference to the
++   alternate slot. Only insertion/eviction adjusts ownership. */
++static force_inline void rdi_update_own(JSContext *ctx, ReadICSite *site,
++                                        JSShape *shape, uint32_t offset RDI_DPARAM)
++{
++    RDI_COUNT(updates);
++    REF_COUNT(W_REF_FILL);
++    JSShape *victim = site->holder_shape;
++    js_dup_shape(shape);
++    site->holder_shape = site->shape;
++    site->secondary_offset = site->prop_offset;
++    site->shape = shape;
++    site->prop_offset = offset;
++    js_free_shape_null(ctx->rt, victim);
++}
++
++static force_inline uint16_t rdi_promote(ReadICSite *site)
++{
++    JSShape *old = site->shape;
++    uint16_t offset = site->secondary_offset;
++    site->shape = site->holder_shape;
++    site->holder_shape = old;
++    site->secondary_offset = site->prop_offset;
++    site->prop_offset = offset;
++    REF_COUNT(W_REF_SIDE);
++    return offset;
++}

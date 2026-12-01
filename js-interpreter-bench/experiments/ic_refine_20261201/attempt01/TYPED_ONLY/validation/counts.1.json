@@ -1,0 +1,15 @@
+{
+  "label": "TYPED_ONLY",
+  "mode": "counts",
+  "command": [
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/ic_refine_20261201/attempt01/TYPED_ONLY/builds/work/counts/qjs",
+    "--std",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/ic_ideas456_20261130/attempt01/verify.js",
+    "KEYED_QUICKEN"
+  ],
+  "exit_code": 0,
+  "stdout": "IC_IDEA_PASS KEYED_QUICKEN\n",
+  "stderr": "WB_COUNTS:{\"total_dispatch\":2502,\"counters\":{\"arg0_pair\":0,\"loc0_pair\":0,\"arg0_eligible_pair\":0,\"loc0_eligible_pair\":0,\"arg0_fuse_attempt\":0,\"arg0_fuse_hit\":0,\"arg0_fuse_miss\":0,\"loc0_fuse_attempt\":0,\"loc0_fuse_hit\":0,\"loc0_fuse_miss\":0,\"rdi_enter\":3,\"rdi_own_hit\":0,\"rdi_fallback\":3,\"rdi_own_update\":0,\"rdi2_enter\":80,\"rdi2_own_hit\":0,\"rdi2_proto_hit\":0,\"rdi2_fallback\":80,\"rdi2_own_update\":0,\"rdi2_proto_update\":0,\"secondary_probe\":0,\"secondary_hit\":0,\"secondary_transfer\":0,\"secondary_eviction\":0,\"own_descriptor_queries\":3,\"ref_side\":0,\"ref_ticket\":0,\"ref_fill\":2,\"ref_hit\":16,\"ref_write\":15,\"ic_candidate\":0,\"ic_fill\":0,\"ic_hit\":0,\"ic_invalidate\":0,\"ic_write\":0,\"ic_fallback\":0},\"opcodes\":{\"push_atom_value\":1,\"object\":6,\"drop\":149,\"dup\":1,\"call_method\":80,\"array_from\":3,\"return\":79,\"return_undef\":147,\"get_var\":83,\"get_array_el\":5,\"put_array_el\":3,\"define_field\":5,\"set_name\":4,\"get_loc_check\":143,\"if_false\":1,\"neg\":32,\"inc\":5,\"inc_loc\":16,\"lnot\":78,\"lt\":17,\"push_minus1\":16,\"push_0\":74,\"push_1\":71,\"push_2\":34,\"push_3\":3,\"push_4\":1,\"push_5\":1,\"push_7\":2,\"push_i8\":64,\"push_i16\":17,\"push_const8\":33,\"fclosure8\":4,\"get_loc8\":147,\"put_loc8\":5,\"set_loc8\":1,\"get_loc0\":78,\"get_loc1\":1,\"get_loc3\":17,\"put_loc3\":1,\"get_arg0\":221,\"get_arg1\":221,\"get_arg2\":69,\"get_var_ref0\":5,\"put_var_ref0\":5,\"if_false8\":96,\"goto8\":16,\"call2\":152,\"call3\":69,\"typeof_is_function\":1,\"get_field_rdi\":3,\"get_field2_rdi\":80,\"four_ctor\":1,\"typed_get_u8\":69,\"typed_put_u8\":66},\"marker_dispatches_excluded\":3}\n",
+  "wall_ms": 1.6388241201639175,
+  "binary_sha256": "bf0c6fc4e8ac550a5a87180d276afb556fbc056af87e92539f27da598f1abad0"
+}
