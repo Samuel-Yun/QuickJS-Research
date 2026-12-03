@@ -1,0 +1,29 @@
+{
+  "cpu": 2,
+  "env": {
+    "TZ": "Asia/Shanghai",
+    "LANG": "C",
+    "LC_ALL": "C"
+  },
+  "d8": {
+    "path": "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/native_octane_20261107/attempt01/work/V8_ON/d8",
+    "sha256": "83b744a5953d2662ea723564d4035a333782a0cc85232d1025929a925150b133"
+  },
+  "snapshot_blob": {
+    "path": "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/native_octane_20261107/attempt01/work/V8_ON/snapshot_blob.bin",
+    "sha256": "5af8f6d23e18aca97e3d89b1cab0815a56235c29f37728ffe10255fdea035749"
+  },
+  "conditions": {
+    "V8_ON": [
+      "--jitless",
+      "--no-lazy",
+      "--use-ic"
+    ],
+    "V8_OFF": [
+      "--jitless",
+      "--no-lazy",
+      "--no-use-ic"
+    ]
+  },
+  "repeats": 1
+}

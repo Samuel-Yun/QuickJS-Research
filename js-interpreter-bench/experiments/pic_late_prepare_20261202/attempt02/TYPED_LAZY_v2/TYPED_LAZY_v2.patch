@@ -1,0 +1,224 @@
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -727,6 +727,7 @@
+     ReadICSite *read_ic_sites;
+     uint32_t read_ic_count;
+     uint8_t read_ic_ready;
++    uint8_t cold_visits, cold_active;
+     FourSite *four_sites;
+     uint32_t four_count;
+     uint32_t typed_disabled;
+@@ -6243,6 +6244,7 @@
+ 
+ #define REF_COUNT(i) ((void)0)
+ #define XIC_COUNT(i) ((void)0)
++#define PIC_COUNT(k) ((void)0)
+ #include "read_ic_runtime.inc"
+ #include "four_diag.inc"
+ #define NEST_COUNT(k) ((void)0)
+@@ -19640,8 +19642,9 @@
+                     name ## _slow_path:                                       \
+                     if (!keep && opcode == OP_get_array_el &&                 \
+                         JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT &&             \
+-                        JS_VALUE_GET_OBJ(obj)->class_id != JS_CLASS_ARRAY)    \
+-                        typed_train(b, pc, obj, prop, OP_typed_get_u8);       \
++                        JS_VALUE_GET_OBJ(obj)->class_id != JS_CLASS_ARRAY &&    \
++                        typed_get_extra(ctx, b, pc, obj, prop, &val))           \
++                        goto name ## _value;                                    \
+                     sf->cur_pc = pc;                                    \
+                     val = JS_GetPropertyValue(ctx, obj, prop);          \
+                     if (unlikely(JS_IsException(val))) {                \
+@@ -19652,6 +19655,7 @@
+                         goto exception;                                 \
+                     }                                                   \
+                 }                                                       \
++            name ## _value:                                                     \
+                 if (keep) {                                             \
+                     sp[-1] = val;                                       \
+                 } else {                                                \
+@@ -19954,8 +19958,12 @@
+                 } else {
+                 put_array_el_slow_path:
+                     if (opcode == OP_put_array_el && JS_VALUE_GET_TAG(sp[-3]) == JS_TAG_OBJECT &&
+-                        JS_VALUE_GET_OBJ(sp[-3])->class_id != JS_CLASS_ARRAY)
+-                        typed_train(b, pc, sp[-3], sp[-2], OP_typed_put_u8);
++                        JS_VALUE_GET_OBJ(sp[-3])->class_id != JS_CLASS_ARRAY &&
++                        typed_put_extra(b, pc, sp[-3], sp[-2], sp[-1])) {
++                        JS_FreeValue(ctx, sp[-3]);
++                        sp -= 3;
++                        BREAK;
++                    }
+                     sf->cur_pc = pc;
+                     ret = JS_SetPropertyValue(ctx, sp[-3], sp[-2], sp[-1], JS_PROP_THROW_STRICT);
+                     JS_FreeValue(ctx, sp[-3]);
+@@ -21099,16 +21107,28 @@
+     JSFunctionBytecode *b = p->u.func.function_bytecode;
+     if (js_check_stack_overflow(ctx->rt, 0))
+         return JS_ThrowStackOverflow(ctx);
+-    if (!b->read_ic_ready)
+-        rdi_prepare(ctx, b);
+-    p->class_id = JS_CLASS_BYTECODE_FUNCTION;
+-    /* The existing class-call dispatchers supply writable argv whenever
+-       COPY_ARGV is clear. Preserve that ownership contract exactly. */
++    BOOL active=b->cold_active;
++    if (!b->read_ic_ready) {
++        if (b->cold_visits<2)
++            b->cold_visits++;
++        if (b->cold_visits==2 && !active) {
++            rdi_prepare(ctx,b);
++            PIC_COUNT(W_PIC_LAZY);
++        } else {
++            b->cold_active=1;
++        }
++    }
++    p->class_id=JS_CLASS_BYTECODE_FUNCTION;
++    JSValue ret;
+     if (flags & JS_CALL_FLAG_CONSTRUCTOR)
+-        return JS_CallConstructorInternal(ctx, func_obj, this_obj, argc,
+-                                          (JSValue *)argv, flags);
+-    return JS_CallInternal(ctx, func_obj, this_obj, JS_UNDEFINED, argc,
+-                           (JSValue *)argv, flags);
++        ret=JS_CallConstructorInternal(ctx,func_obj,this_obj,argc,(JSValue *)argv,flags);
++    else
++        ret=JS_CallInternal(ctx,func_obj,this_obj,JS_UNDEFINED,argc,(JSValue *)argv,flags);
++    if (!b->read_ic_ready) {
++        b->cold_active=active;
++        p->class_id=JS_CLASS_COLD_BYTECODE_FUNCTION;
++    }
++    return ret;
+ }
+ 
+ JSValue JS_Call(JSContext *ctx, JSValueConst func_obj, JSValueConst this_obj,
+@@ -36674,19 +36694,8 @@
+         list_del(&fd->link);
+     }
+ 
+-    BOOL from_eval = FALSE;
+-    for (JSFunctionDef *origin = fd; origin; origin = origin->parent) {
+-        if (origin->is_eval &&
+-            (origin->eval_type == JS_EVAL_TYPE_DIRECT ||
+-             origin->eval_type == JS_EVAL_TYPE_INDIRECT)) {
+-            from_eval = TRUE;
+-            break;
+-        }
+-    }
+     js_free(ctx, fd);
+-    /* Static/module code keeps eager preparation. Only ordinary eval-origin
+-       functions use the cold trampoline; suspended images remain eager. */
+-    if ((b->func_kind != JS_FUNC_NORMAL || !from_eval) && rdi_prepare(ctx, b) < 0) {
++    if (b->func_kind != JS_FUNC_NORMAL && rdi_prepare(ctx, b) < 0) {
+         JS_FreeValue(ctx, JS_MKPTR(JS_TAG_FUNCTION_BYTECODE, b));
+         return JS_EXCEPTION;
+     }
+@@ -39372,7 +39381,7 @@
+         bc_read_trace(s, "}\n");
+     }
+     b->realm = JS_DupContext(ctx);
+-    if (rdi_prepare(ctx, b) < 0) goto fail;
++    if (b->func_kind != JS_FUNC_NORMAL && rdi_prepare(ctx, b) < 0) goto fail;
+     return obj;
+  fail:
+     JS_FreeValue(ctx, obj);
+--- a/typed.inc
++++ b/typed.inc
+@@ -13,24 +13,83 @@
+     REF_COUNT(W_REF_DEOPT);
+ }
+ 
+-static no_inline void typed_train(JSFunctionBytecode *b, const uint8_t *pc,
+-                                    JSValueConst obj, JSValueConst key, unsigned first)
++/* Only the ordinary indexed handler's non-array path calls these helpers. */
++static force_inline BOOL typed_extra_access(JSContext *ctx, JSFunctionBytecode *b,
++                                           const uint8_t *pc, JSValueConst obj,
++                                           JSValueConst key, JSValueConst val,
++                                           JSValue *out, unsigned first,
++                                           BOOL write)
+ {
+-    if (b->read_only_bytecode || JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT ||
+-        JS_VALUE_GET_TAG(key) != JS_TAG_INT)
+-        return;
+-    if (b->typed_disabled && (b->typed_disabled & typed_disabled_mask(b, pc)))
+-        return;
++    if (JS_VALUE_GET_TAG(key) != JS_TAG_INT)
++        return FALSE;
+     JSObject *p = JS_VALUE_GET_OBJ(obj);
+-    unsigned kind;
+-    switch (p->class_id) {
+-    case JS_CLASS_UINT8_ARRAY: kind = 0; break;
+-    case JS_CLASS_INT32_ARRAY: kind = 1; break;
+-    case JS_CLASS_FLOAT64_ARRAY: kind = 2; break;
+-    default: return;
++    unsigned kind = p->class_id;
++    if (kind < JS_CLASS_INT8_ARRAY || kind > JS_CLASS_FLOAT64_ARRAY)
++        return FALSE;
++    uint32_t index = JS_VALUE_GET_INT(key);
++    if (index >= (uint32_t)p->u.array.count)
++        return FALSE;
++
++    switch (kind) {
++    case JS_CLASS_UINT8_ARRAY:
++    case JS_CLASS_INT32_ARRAY:
++    case JS_CLASS_FLOAT64_ARRAY:
++        if (!b->read_only_bytecode &&
++            !(b->typed_disabled & typed_disabled_mask(b, pc))) {
++            unsigned slot = kind == JS_CLASS_UINT8_ARRAY ? 0 :
++                            kind == JS_CLASS_INT32_ARRAY ? 1 : 2;
++            b->byte_code_buf[pc - b->byte_code_buf - 1] = first + slot;
++            REF_COUNT(W_REF_FILL);
++        }
++        return FALSE;
++#define TYPED_INTEGER(kind, load, store, box)                              \
++    case JS_CLASS_##kind##_ARRAY:                                         \
++        if (write) {                                                      \
++            if (JS_VALUE_GET_TAG(val) != JS_TAG_INT)                       \
++                return FALSE;                                             \
++            p->u.array.u.store[index] = JS_VALUE_GET_INT(val);              \
++        } else {                                                          \
++            *out = box(ctx, p->u.array.u.load[index]);                      \
++        }                                                                 \
++        break;
++    TYPED_INTEGER(INT8, int8_ptr, uint8_ptr, JS_NewInt32)
++    TYPED_INTEGER(INT16, int16_ptr, uint16_ptr, JS_NewInt32)
++    TYPED_INTEGER(UINT16, uint16_ptr, uint16_ptr, JS_NewInt32)
++    TYPED_INTEGER(UINT32, uint32_ptr, uint32_ptr, JS_NewUint32)
++#undef TYPED_INTEGER
++    case JS_CLASS_FLOAT32_ARRAY:
++        if (write) {
++            if (JS_VALUE_GET_TAG(val) == JS_TAG_INT) {
++                p->u.array.u.float_ptr[index] = JS_VALUE_GET_INT(val);
++            } else if (JS_VALUE_GET_NORM_TAG(val) == JS_TAG_FLOAT64) {
++                p->u.array.u.float_ptr[index] = JS_VALUE_GET_FLOAT64(val);
++            } else {
++                return FALSE;
++            }
++        } else {
++            *out = __JS_NewFloat64(ctx, p->u.array.u.float_ptr[index]);
++        }
++        break;
++    default:
++        return FALSE;
+     }
+-    if ((uint32_t)JS_VALUE_GET_INT(key) >= (uint32_t)p->u.array.count)
+-        return;
+-    b->byte_code_buf[pc - b->byte_code_buf - 1] = first + kind;
+-    REF_COUNT(W_REF_FILL);
++    if (write)
++        PIC_COUNT(W_PIC_TYPED_PUT);
++    else
++        PIC_COUNT(W_PIC_TYPED_GET);
++    return TRUE;
+ }
++
++static no_inline BOOL typed_get_extra(JSContext *ctx, JSFunctionBytecode *b,
++                                      const uint8_t *pc, JSValueConst obj,
++                                      JSValueConst key, JSValue *out)
++{
++    return typed_extra_access(ctx,b,pc,obj,key,JS_UNDEFINED,out,OP_typed_get_u8,FALSE);
++}
++
++static no_inline BOOL typed_put_extra(JSFunctionBytecode *b, const uint8_t *pc,
++                                      JSValueConst obj, JSValueConst key,
++                                      JSValueConst val)
++{
++    return typed_extra_access(NULL,b,pc,obj,key,val,NULL,OP_typed_put_u8,TRUE);
++}

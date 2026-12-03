@@ -1,0 +1,24 @@
+{
+  "command": [
+    "gcc",
+    "-fsanitize=address,undefined",
+    "-fno-omit-frame-pointer",
+    "-no-pie",
+    "-I",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt03/TYPED_EVAL_LAZY_v3/builds/work/sanitize",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/ortho_nest_20261201/attempt01/roundtrip.c",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt03/TYPED_EVAL_LAZY_v3/builds/work/sanitize/.obj/asan/ubsan/quickjs.o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt03/TYPED_EVAL_LAZY_v3/builds/work/sanitize/.obj/asan/ubsan/dtoa.o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt03/TYPED_EVAL_LAZY_v3/builds/work/sanitize/.obj/asan/ubsan/libregexp.o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt03/TYPED_EVAL_LAZY_v3/builds/work/sanitize/.obj/asan/ubsan/libunicode.o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt03/TYPED_EVAL_LAZY_v3/builds/work/sanitize/.obj/asan/ubsan/cutils.o",
+    "-lm",
+    "-lpthread",
+    "-ldl",
+    "-o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt03/TYPED_EVAL_LAZY_v3/validation/roundtrip"
+  ],
+  "stderr": "",
+  "stdout": "",
+  "exit_code": 0
+}

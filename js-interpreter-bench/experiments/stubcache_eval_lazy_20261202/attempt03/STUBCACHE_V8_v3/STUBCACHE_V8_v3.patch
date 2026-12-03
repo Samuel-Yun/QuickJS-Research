@@ -1,0 +1,123 @@
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -19674,9 +19674,11 @@
+                     name ## _slow_path:                                       \
+                     if (!keep && opcode == OP_get_array_el &&                 \
+                         JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT &&             \
+-                        JS_VALUE_GET_OBJ(obj)->class_id != JS_CLASS_ARRAY &&    \
+-                        typed_get_extra(ctx, b, pc, obj, prop, &val))           \
+-                        goto name ## _value;                                    \
++                        JS_VALUE_GET_OBJ(obj)->class_id != JS_CLASS_ARRAY) {    \
++                        val = typed_get_extra(ctx, b, pc, obj, prop);           \
++                        if (!JS_IsUninitialized(val))                           \
++                            goto name ## _value;                                \
++                    }                                                           \
+                     sf->cur_pc = pc;                                    \
+                     val = JS_GetPropertyValue(ctx, obj, prop);          \
+                     if (unlikely(JS_IsException(val))) {                \
+--- a/read_ic_opcodes.inc
++++ b/read_ic_opcodes.inc
+@@ -45,8 +45,12 @@
+         atom = site->atom;                                              \
+         if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {            \
+             p = origin = JS_VALUE_GET_OBJ(obj);                         \
+-            if (site->shape && (keep || site->alt.secondary_shape) && stub_cache_probe(ctx, p, atom, &val))                           \
+-                goto name ## _done;                                             \
++            if (site->shape && (keep || site->alt.secondary_shape)) {           \
++                val = stub_cache_probe(ctx, p, atom);                           \
++                if (!JS_IsUninitialized(val)) {                                 \
++                    goto name ## _done;                                         \
++                }                                                               \
++            }                                                                   \
+             PIC_COUNT(W_STUB_NORMAL);                                           \
+             for (;;) {                                                  \
+                 prs = find_own_property(&pr, p, atom);                   \
+--- a/typed.inc
++++ b/typed.inc
+@@ -80,11 +80,15 @@
+     return TRUE;
+ }
+ 
+-static no_inline BOOL typed_get_extra(JSContext *ctx, JSFunctionBytecode *b,
+-                                      const uint8_t *pc, JSValueConst obj,
+-                                      JSValueConst key, JSValue *out)
++static no_inline JSValue typed_get_extra(JSContext *ctx, JSFunctionBytecode *b,
++                                         const uint8_t *pc, JSValueConst obj,
++                                         JSValueConst key)
+ {
+-    return typed_extra_access(ctx,b,pc,obj,key,JS_UNDEFINED,out,OP_typed_get_u8,FALSE);
++    JSValue result;
++    if (typed_extra_access(ctx, b, pc, obj, key, JS_UNDEFINED, &result,
++                           OP_typed_get_u8, FALSE))
++        return result;
++    return JS_UNINITIALIZED;
+ }
+ 
+ static no_inline BOOL typed_put_extra(JSFunctionBytecode *b, const uint8_t *pc,
+--- a/stub_cache.inc
++++ b/stub_cache.inc
+@@ -25,10 +25,11 @@
+     /* Recycled name IDs can otherwise alias an old missing-property entry.
+        Zero is unused. Saturation permanently rejects this bucket. */
+     uint16_t atom_epochs[STUB_ATOM_BUCKETS];
++    uint32_t probe_tick;
+ };
+ 
+ _Static_assert(sizeof(StubCacheEntry) == 32, "entry and reverse links");
+-_Static_assert(sizeof(StubCache) == 66048, "fixed cache allocation");
++_Static_assert(sizeof(StubCache) == 66056, "fixed cache allocation");
+ _Static_assert(sizeof(JSShape) == 56 && offsetof(JSShape, stub_cache_head) == 18 &&
+                offsetof(JSShape, hash_table) == 56, "reverse head fits shape padding");
+ _Static_assert(sizeof(ReadICSite) == 24 && sizeof(ProtoRead) == 16,
+@@ -90,22 +91,24 @@
+     }
+ }
+ 
+-static no_inline int stub_cache_probe(JSContext *ctx, JSObject *p, JSAtom atom,
+-                                     JSValue *out)
++static no_inline JSValue stub_cache_probe(JSContext *ctx, JSObject *p, JSAtom atom)
+ {
+     JSRuntime *rt = ctx->rt;
+     StubCache *cache = rt->stub_cache;
+     if (!cache || rt->gc_phase != JS_GC_PHASE_NONE ||
+         p->class_id != JS_CLASS_OBJECT || p->is_exotic || !p->shape->is_hashed)
+-        return FALSE;
++        return JS_UNINITIALIZED;
+     PIC_COUNT(W_STUB_PROBE);
++    if (unlikely((++cache->probe_tick & 31) == 0)) {
++        PIC_COUNT(W_STUB_SAMPLE);
++        return JS_UNINITIALIZED;
++    }
+     StubCacheEntry *entry = &cache->entries[stub_cache_index(p->shape, atom) - 1];
+     if (entry->shape != p->shape || entry->atom != atom)
+-        return FALSE;
++        return JS_UNINITIALIZED;
+     if (entry->kind == STUB_OWN) {
+-        *out = JS_DupValue(ctx, p->prop[entry->offset].u.value);
+         PIC_COUNT(W_STUB_OWN);
+-        return TRUE;
++        return JS_DupValue(ctx, p->prop[entry->offset].u.value);
+     }
+     uint32_t epoch = rt->proto_epoch[atom & 63];
+     uint16_t stamp = __JS_AtomIsConst(atom) ? 0 :
+@@ -113,17 +116,15 @@
+     if (epoch == UINT32_MAX || entry->epoch != epoch ||
+         stamp == STUB_ATOM_MAX || entry->atom_epoch != stamp) {
+         PIC_COUNT(W_STUB_STALE);
+-        return FALSE;
++        return JS_UNINITIALIZED;
+     }
+     if (entry->kind == STUB_PROTO) {
+-        *out = JS_DupValue(ctx, entry->holder->prop[entry->offset].u.value);
+         PIC_COUNT(W_STUB_PROTO);
+-        return TRUE;
++        return JS_DupValue(ctx, entry->holder->prop[entry->offset].u.value);
+     }
+     assert(entry->kind == STUB_MISSING);
+-    *out = JS_UNDEFINED;
+     PIC_COUNT(W_STUB_MISSING);
+-    return TRUE;
++    return JS_UNDEFINED;
+ }
+ 
+ /* The caller already resolved this lookup. Publish before the site updater

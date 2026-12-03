@@ -1,0 +1,15 @@
+{
+  "label": "STORE_RELEARN",
+  "mode": "counts",
+  "command": [
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/store_relearn_20261201/attempt01/STORE_RELEARN/builds/work/counts/qjs",
+    "--std",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/store_relearn_20261201/attempt01/relearn.js",
+    "protect_transition"
+  ],
+  "exit_code": 0,
+  "stdout": "STORE_RELEARN_SEMANTICS_PASS\n",
+  "stderr": "WB_COUNTS:{\"total_dispatch\":20,\"counters\":{\"arg0_pair\":0,\"loc0_pair\":0,\"arg0_eligible_pair\":0,\"loc0_eligible_pair\":0,\"arg0_fuse_attempt\":0,\"arg0_fuse_hit\":0,\"arg0_fuse_miss\":0,\"loc0_fuse_attempt\":0,\"loc0_fuse_hit\":0,\"loc0_fuse_miss\":0,\"rdi_enter\":0,\"rdi_own_hit\":0,\"rdi_fallback\":0,\"rdi_own_update\":0,\"rdi2_enter\":0,\"rdi2_own_hit\":0,\"rdi2_proto_hit\":0,\"rdi2_fallback\":0,\"rdi2_own_update\":0,\"rdi2_proto_update\":0,\"secondary_probe\":0,\"secondary_hit\":0,\"secondary_transfer\":0,\"secondary_eviction\":0,\"own_descriptor_queries\":0,\"ref_side\":0,\"ref_ticket\":0,\"ref_fill\":0,\"ref_hit\":0,\"ref_write\":0,\"ic_candidate\":0,\"ic_fill\":0,\"ic_hit\":1,\"ic_invalidate\":0,\"ic_write\":2,\"ic_fallback\":0,\"typed_deopt\":0,\"store_own_fill\":0,\"proto_read_hits\":0,\"store_overwrite_hits\":0,\"ctor_fast\":0},\"opcodes\":{\"drop\":2,\"return_undef\":2,\"get_loc_check\":2,\"push_i8\":2,\"get_loc8\":2,\"get_loc0\":1,\"get_arg0\":2,\"get_arg1\":2,\"if_false8\":1,\"call2\":2,\"put_field_shared\":2},\"marker_dispatches_excluded\":3}\n",
+  "wall_ms": 3.1714008655399084,
+  "binary_sha256": "0560dce455bf74d9f1848479e539bd662514f04195406fb7eaf6415ee3fcf0b6"
+}

@@ -1,0 +1,96 @@
+{
+  "cpu": 2,
+  "env": {
+    "TZ": "Asia/Shanghai",
+    "LC_ALL": "C"
+  },
+  "variants": [
+    [
+      "ORTHO_INIT_NEST",
+      0
+    ],
+    [
+      "TYPED_EVAL_LAZY_v3",
+      0
+    ],
+    [
+      "STUBCACHE_V8_v3",
+      0
+    ],
+    [
+      "ORTHO_INIT_NEST",
+      16
+    ],
+    [
+      "TYPED_EVAL_LAZY_v3",
+      16
+    ],
+    [
+      "STUBCACHE_V8_v3",
+      16
+    ],
+    [
+      "ORTHO_INIT_NEST",
+      32
+    ],
+    [
+      "TYPED_EVAL_LAZY_v3",
+      32
+    ],
+    [
+      "STUBCACHE_V8_v3",
+      32
+    ],
+    [
+      "ORTHO_INIT_NEST",
+      48
+    ],
+    [
+      "TYPED_EVAL_LAZY_v3",
+      48
+    ],
+    [
+      "STUBCACHE_V8_v3",
+      48
+    ]
+  ],
+  "padding": {
+    "ORTHO_INIT_NEST": {
+      "16": 0,
+      "0": 32,
+      "32": 1,
+      "48": 16
+    },
+    "TYPED_EVAL_LAZY_v3": {
+      "16": 0,
+      "32": 1,
+      "48": 16,
+      "0": 32
+    },
+    "STUBCACHE_V8_v3": {
+      "16": 0,
+      "32": 1,
+      "48": 16,
+      "0": 32
+    }
+  },
+  "defaults_measured_first": {
+    "ORTHO_INIT_NEST": 16,
+    "TYPED_EVAL_LAZY_v3": 16,
+    "STUBCACHE_V8_v3": 16
+  },
+  "binaries": {
+    "ORTHO_INIT_NEST_m00": "b56114177b5b0956481c4cabcedf5b9d237972f06e5e7228cda6320275abbdd6",
+    "ORTHO_INIT_NEST_m16": "c305adf6e30e47466d0f6925f12ab3ba545330b705d5d935db77f0ddec17b531",
+    "ORTHO_INIT_NEST_m32": "fee1f357d61bc8369492007306089eccda1b4ab36c0a58e56c9a021094e3b93d",
+    "ORTHO_INIT_NEST_m48": "39f2ca334adba1a0f34597834d89900a48a9155ac90bfc90e94c36736766673b",
+    "TYPED_EVAL_LAZY_v3_m00": "4a909b745b1d5b2a5a331e1a55e36684ef699d2b5458fccae212aa5b1a710f26",
+    "TYPED_EVAL_LAZY_v3_m16": "85db30c6ad65e3cfd0375a42b02b1ddeff92d0b2ebed570f57abe3982af2f3bf",
+    "TYPED_EVAL_LAZY_v3_m32": "57807241d2347e4114fefcea57b803f6faedd5787dd198f0dd4b61c95d8a974d",
+    "TYPED_EVAL_LAZY_v3_m48": "68ffece7e587d241cf60b699faa93e4c504a56943276a6f5d6ad0f42a92dd4d0",
+    "STUBCACHE_V8_v3_m00": "3068f3bf0e4a6daa06b9e66e066211d0b50b4082a17a2f158fdffbf21c31c63b",
+    "STUBCACHE_V8_v3_m16": "b73dcdf55e7630c583762c2e1e814297808c4890c10447af4db9b1b0962304d3",
+    "STUBCACHE_V8_v3_m32": "3fac33736fd149afd19af65ba9af209f61d9988335328702af1d3bafd5bf42e4",
+    "STUBCACHE_V8_v3_m48": "7c4cb8f9c417347b225132ca146c7d6f73c9e9d5e10e60ce0473b8797b1dc7e4"
+  }
+}

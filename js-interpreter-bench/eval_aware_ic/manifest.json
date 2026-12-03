@@ -1,0 +1,138 @@
+{
+  "canonical_name": "EVAL_AWARE_IC",
+  "previous_experiment_label": "TYPED_EVAL_LAZY_v3",
+  "frozen_on": "2026-12-03",
+  "branch_at_freeze": "myx",
+  "role": "best equal-weight two-suite IC candidate with a complete four-phase matrix",
+  "parent": "ORTHO_INIT_NEST",
+  "source_build_evidence": "js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt04/TYPED_EVAL_LAZY_v3/builds/release.json",
+  "compiler": "gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+  "release_command": [
+    "make",
+    "-j2",
+    "-o",
+    "repl.c",
+    "qjs",
+    "qjsc"
+  ],
+  "source_archive": {
+    "path": "EVAL_AWARE_IC-source.tar.gz",
+    "sha256": "93651fae6b9d6f8ae7ba8bffc1c955c66ef8be8e1d17ce22712c299ccc1e7431",
+    "file_count": 44
+  },
+  "sources": {
+    "LICENSE": "598fd7fc928e4350abce36e337ba5a1346923c5c692f5be92c3d8e29ddd7c18d",
+    "Makefile": "eb55139e6f7f62709a7953ebee7468c65e62f4af1267d58f2f9f5fa5ce425102",
+    "VERSION": "234057c4079458cba9862d4bbb6f8a059ac2e4a194947673da0ad38ca16a37fd",
+    "compat/test-closefrom.c": "908292489b2cd6df40663b754af3f9ad320266bb782454cce0890b891c50cd3f",
+    "cutils.c": "b73a403a59da30726257ddbdf5e399298941c1def997782ee0d4d33f796a80a2",
+    "cutils.h": "d2da6d06a75b9e6c116c82b7a41df6bcc170c8b1779f374fa953ecf688eda647",
+    "dtoa.c": "af5abd68fa9806d1a19bdd5f2daef00d5fd0990ae56311382dfed4700343f074",
+    "dtoa.h": "462070f7678a894b9f3612422f280f4dce412eb360a5cc585a513f407fc23114",
+    "edge_strong_helpers.inc": "5e0645061dc10be615d09f019a532759115c60c6b43d451cd5d9b2566efceac5",
+    "four_diag.inc": "cdad40ec5e26449b18b75abaf5eec6134c9badf4abfbdeb5a46744070aba7f66",
+    "four_prepare.inc": "cd7cae6564d0c4a0150e060f6e4816e34dc120f8028d2ac60007daab56f45957",
+    "four_runtime.inc": "97e623567b0bc4d2a34263e14669f10307b265208d1f899cdaf5bd5d3db93039",
+    "libregexp-opcode.h": "2a98d646089f3a72f25480116297c5fdb5b28fd9f815447273951f4ade4a115e",
+    "libregexp.c": "fdfcf86167029ab2c39c35730d4ae6875b7bbeb9406a0fcc886de4e9b1f5e2ac",
+    "libregexp.h": "f5c5ef1899f224dcc718422a22c789ef9d8b5b837b622818fcfaf681ae793446",
+    "libunicode-table.h": "cf782bc7a07549e976f606bd3cb8555858482b279574554dcb8d46412986006c",
+    "libunicode.c": "26203ae888c0582e7d0e2113f13db0c9b39dc7b0b3836d68fa308c54f7a0898c",
+    "libunicode.h": "ce310152bc80d7415dcb657e23abd9a40bf83e393c0d05d325dae384bb01d259",
+    "list.h": "181c6b25d9d0e4853315d36a6e6fab3b2c3554271693d898a439384ba0f67c2b",
+    "qjs.c": "dc855952aaf58e9db1d091225d28439b1f832412e156a1968a9504935cd4e448",
+    "qjsc.c": "e3e44bef9930982232d8c7dba71df7bd370b0a00ef1738fa9ab39b477e23bb0c",
+    "quickjs-atom.h": "342194359417664e652f54e7d682ee2ef91dd982e91f74decbde992a2c848236",
+    "quickjs-libc.c": "8c6c42619ab4edf1548b051c73bb2bee670003415b1de30d2910d71917859bce",
+    "quickjs-libc.h": "cfb4a6ab9533461a8abf8083f7d9f9a84d6bb26c92a7dd718984a7a1ddd754eb",
+    "quickjs-opcode.h": "fb25312cdb7e2b7a41fcfa042c48e5c8a0c7d9b86de243cedef6e44158cf2acf",
+    "quickjs.c": "05c539b388b56c33eb243ad702c17c4e524c249f9b2d539f27e8131083387f42",
+    "quickjs.h": "2165f47772af9faee1798999a599fa9de850d1bf0259502dade1c25d4a588316",
+    "read_ic_config.h": "0fa10092c6af9444020f1f0bf3f6933c0b32cb0603d15047076737010caeec3f",
+    "read_ic_opcodes.inc": "5aa4b30ae3a0b9fff8e3cbdab7109d2c4d0aae8c8b12852fbc44625e911c20c8",
+    "read_ic_prepare.inc": "c71509eed85700e54282eb9d339717b6b9254150ee60db999677420db6dc1c87",
+    "read_ic_runtime.inc": "2142ac117d7121e3d6dd095cae3ee6d93d02572afd7bcecbcb43c612d83c2ac3",
+    "read_ic_types.h": "13cf40fde55bef3663ded5a86a6f242e96f46ee989dfc78ddc1c706a0f2c4c0e",
+    "repl.c": "c946c81a2be8632467459be1fe094982c28dc6eac296b24b0b7c3cdf2f2782b1",
+    "repl.js": "7be3d5a70a6538ec9f44eff06f57572c75ce1e323e3f236d1d535ac26fbde60d",
+    "run-test262.c": "e4a87a297dd037ae2c3886556bfca88c0c2ec4e4f38c8d2dc3318defa250b222",
+    "sparse_runtime.inc": "de41064d8d55bb5b7940d783b25c6e7ff16678fe2fd1739123b5e745ec2e804f",
+    "unicode_gen.c": "a86452d73a5dca52a1561cc7cb40ded704fcc2cba1f74676cc7102b428396ca8",
+    "unicode_gen_def.h": "0c30cfd5dd29d7708f6e0045cb2e3ed92207697bb2b5eece39f336db007a055f",
+    "proto_epoch.inc": "b537c447df7baa0be5a7c5f5b9f2ed47c34f4702f6c874183b4a0c378bebcfd4",
+    "proto.inc": "189223e2ce90b58f7d071e646004e34c548f66807582f9dd081bf11baa311833",
+    "pointer.inc": "2fe0ca368fbba724afab1e98eb213f7cff4c45846da680c4f41a7a131c5bdcee",
+    "typed.inc": "16efee4c69664d5b365ee871419e5789dd2ae3c0e7632296c7e0c07b0520c7dc",
+    "ctor_recipes.inc": "a52dad59eba17c6ebf489de5166950c1366beb6e62bab17482e12e34a99cfdb6",
+    "ctor_extended.inc": "1e81f473b74736fd2f85b98955b4200ce5022a2167af12178ff2c7fc775e8e31"
+  },
+  "patch": {
+    "path": "ORTHO_INIT_NEST-to-EVAL_AWARE_IC.patch",
+    "sha256": "d25d6135478b764a1e24bc8004fc7c67af43e1708c6c4c1b8ce0ba564cb8e4e6",
+    "applies_to": "ORTHO_INIT_NEST",
+    "parent_source_manifest": "js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt04/ORTHO_INIT_NEST/builds/release.json",
+    "changed_files": [
+      "quickjs.c",
+      "typed.inc"
+    ]
+  },
+  "measured_release_sha256": "94c3c8a9730476adde5272638bb3fb4a0254d9d9e76852cd089642ca11c251c8",
+  "benchmarks": {
+    "source": "js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt04/phases",
+    "raw_count": 344,
+    "cpu": 2,
+    "timezone": "Asia/Shanghai",
+    "locale": "C",
+    "default_phase": 16,
+    "phase_builds": {
+      "EVAL_AWARE_IC": {
+        "m00": {
+          "binary_sha256": "040efb1f385a8620a18ef7e74c6de3e8a0dac73004e9d98519ccce19c86d4d89",
+          "padding": 32
+        },
+        "m16": {
+          "binary_sha256": "94c3c8a9730476adde5272638bb3fb4a0254d9d9e76852cd089642ca11c251c8",
+          "padding": 0
+        },
+        "m32": {
+          "binary_sha256": "8511b0c41d2855713c9ffbcce2989210f79dadb2984c990cb3db0afd7548de67",
+          "padding": 1
+        },
+        "m48": {
+          "binary_sha256": "db2cb1105db373b73f2843cb8deb09cf3a28e1df79ac265fe8809e3311aa4d1f",
+          "padding": 16
+        }
+      },
+      "ORTHO_INIT_NEST": {
+        "m00": {
+          "binary_sha256": "b56114177b5b0956481c4cabcedf5b9d237972f06e5e7228cda6320275abbdd6",
+          "padding": 32
+        },
+        "m16": {
+          "binary_sha256": "ed0dd9ff24df0fbdc58257838866b8bb7077326568cfaf02aa91370018f5eb9c",
+          "padding": 0
+        },
+        "m32": {
+          "binary_sha256": "fee1f357d61bc8369492007306089eccda1b4ab36c0a58e56c9a021094e3b93d",
+          "padding": 1
+        },
+        "m48": {
+          "binary_sha256": "39f2ca334adba1a0f34597834d89900a48a9155ac90bfc90e94c36736766673b",
+          "padding": 16
+        }
+      }
+    },
+    "historical_A_reference": "js-interpreter-bench/experiments/ortho_nest_20261201/attempt01/phases/summary.json",
+    "archived": {
+      "results/four_phases.jsonl": "95af08916e971a304f65654eb75b2e8c83013a878264f85d8e70e1ff3642ed9a",
+      "results/octane.csv": "5c1b2058e9865ba3de1e765ba015c3bc974553f4fffd25cd6be5a8b0933fe581",
+      "results/summary.json": "6b2a0ea519429256635b9be15ef4d3613de9b51200820f2992062d6f52e4ee7d",
+      "results/sunspider.csv": "d627c6a9888653cf1c1ea8dd9eecc050aecf49f4835fcea048e484479d65f4a9"
+    }
+  },
+  "validation": {
+    "release": "PASS",
+    "counts": "PASS",
+    "sanitizers": "PASS in attempt03 with identical Release sources"
+  }
+}

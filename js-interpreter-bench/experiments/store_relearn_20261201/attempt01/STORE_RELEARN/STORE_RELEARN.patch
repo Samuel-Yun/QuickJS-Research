@@ -1,0 +1,22 @@
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -19438,13 +19438,18 @@
+                         JSProperty *pr;
+                         JSShapeProperty *desc = find_own_property(&pr, p, site->atom);
+                         if (desc && (desc->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) == JS_PROP_WRITABLE) {
+-                            if (!site->to && p->class_id == JS_CLASS_OBJECT &&
++                            JSShape *old_to = NULL;
++                            if (!site->from && p->class_id == JS_CLASS_OBJECT &&
+                                 !p->is_exotic && p->shape->is_hashed) {
++                                old_to = site->to;
+                                 site->to = js_dup_shape(p->shape);
+                                 site->offset = pr - p->prop;
+                                 XIC_COUNT(W_IC_OWN_FILL);
+                             }
+                             set_value(ctx, &pr->u.value, sp[-1]);
++                            /* Publish the real write before releasing the old shape:
++                               a native finalizer may reenter and invalidate pr. */
++                            js_free_shape_null(ctx->rt, old_to);
+                             JS_FreeValue(ctx, obj); sp -= 2; BREAK;
+                         }
+                     }

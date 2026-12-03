@@ -1,0 +1,98 @@
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -1374,6 +1374,7 @@
+ static int js_string_compare(JSContext *ctx,
+                              const JSString *p1, const JSString *p2);
+ static JSValue JS_ToNumber(JSContext *ctx, JSValueConst val);
++static JSValue JS_GetPropertyValue(JSContext *ctx, JSValueConst this_obj, JSValue prop);
+ static int JS_SetPropertyValue(JSContext *ctx, JSValueConst this_obj,
+                                JSValue prop, JSValue val, int flags);
+ static int JS_NumberIsInteger(JSContext *ctx, JSValueConst val);
+@@ -19640,15 +19641,12 @@
+                     val = JS_DupValue(ctx, p->u.array.u.values[idx]);   \
+                 } else {                                                \
+                     name ## _slow_path:                                       \
+-                    if (!keep && opcode == OP_get_array_el &&                 \
+-                        JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT &&             \
+-                        JS_VALUE_GET_OBJ(obj)->class_id != JS_CLASS_ARRAY) {    \
+-                        val = typed_get_extra(ctx, b, pc, obj, prop);           \
+-                        if (!JS_IsUninitialized(val))                           \
+-                            goto name ## _value;                                \
++                    if (keep) {                                                 \
++                        sf->cur_pc = pc;                                        \
++                        val = JS_GetPropertyValue(ctx, obj, prop);              \
++                    } else {                                                    \
++                        val = js_get_array_el_slow(ctx, b, pc, opcode, sp, sf); \
+                     }                                                           \
+-                    sf->cur_pc = pc;                                    \
+-                    val = JS_GetPropertyValue(ctx, obj, prop);          \
+                     if (unlikely(JS_IsException(val))) {                \
+                         if (keep)                                       \
+                             sp[-1] = JS_UNDEFINED;                      \
+@@ -19657,7 +19655,6 @@
+                         goto exception;                                 \
+                     }                                                   \
+                 }                                                       \
+-            name ## _value:                                                     \
+                 if (keep) {                                             \
+                     sp[-1] = val;                                       \
+                 } else {                                                \
+@@ -19959,15 +19956,7 @@
+                     sp -= 3;
+                 } else {
+                 put_array_el_slow_path:
+-                    if (opcode == OP_put_array_el && JS_VALUE_GET_TAG(sp[-3]) == JS_TAG_OBJECT &&
+-                        JS_VALUE_GET_OBJ(sp[-3])->class_id != JS_CLASS_ARRAY &&
+-                        typed_put_extra(b, pc, sp[-3], sp[-2], sp[-1])) {
+-                        JS_FreeValue(ctx, sp[-3]);
+-                        sp -= 3;
+-                        BREAK;
+-                    }
+-                    sf->cur_pc = pc;
+-                    ret = JS_SetPropertyValue(ctx, sp[-3], sp[-2], sp[-1], JS_PROP_THROW_STRICT);
++                    ret = js_put_array_el_slow(ctx, b, pc, opcode, sp, sf);
+                     JS_FreeValue(ctx, sp[-3]);
+                     sp -= 3;
+                     if (unlikely(ret < 0))
+--- a/typed.inc
++++ b/typed.inc
+@@ -80,20 +80,29 @@
+     return TRUE;
+ }
+ 
+-static no_inline JSValue typed_get_extra(JSContext *ctx, JSFunctionBytecode *b,
+-                                         const uint8_t *pc, JSValueConst obj,
+-                                         JSValueConst key)
++/* sp points at the existing VM operands. Only the ordinary opcodes train. */
++static no_inline JSValue js_get_array_el_slow(JSContext *ctx, JSFunctionBytecode *b,
++                                             const uint8_t *pc, int opcode,
++                                             JSValue *sp, JSStackFrame *sf)
+ {
+-    JSValue result;
+-    if (typed_extra_access(ctx, b, pc, obj, key, JS_UNDEFINED, &result,
++    JSValue obj = sp[-2], key = sp[-1], result;
++    if (opcode == OP_get_array_el && JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT &&
++        typed_extra_access(ctx, b, pc, obj, key, JS_UNDEFINED, &result,
+                            OP_typed_get_u8, FALSE))
+         return result;
+-    return JS_UNINITIALIZED;
++    sf->cur_pc = pc;
++    return JS_GetPropertyValue(ctx, obj, key);
+ }
+ 
+-static no_inline BOOL typed_put_extra(JSFunctionBytecode *b, const uint8_t *pc,
+-                                      JSValueConst obj, JSValueConst key,
+-                                      JSValueConst val)
++static no_inline int js_put_array_el_slow(JSContext *ctx, JSFunctionBytecode *b,
++                                         const uint8_t *pc, int opcode,
++                                         JSValue *sp, JSStackFrame *sf)
+ {
+-    return typed_extra_access(NULL,b,pc,obj,key,val,NULL,OP_typed_put_u8,TRUE);
++    JSValue obj = sp[-3], key = sp[-2], val = sp[-1];
++    if (opcode == OP_put_array_el && JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT &&
++        typed_extra_access(NULL, b, pc, obj, key, val, NULL,
++                           OP_typed_put_u8, TRUE))
++        return TRUE;
++    sf->cur_pc = pc;
++    return JS_SetPropertyValue(ctx, obj, key, val, JS_PROP_THROW_STRICT);
+ }

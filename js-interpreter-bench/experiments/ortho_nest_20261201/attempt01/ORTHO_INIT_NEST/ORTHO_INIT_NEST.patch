@@ -1,0 +1,622 @@
+--- a/four_runtime.inc
++++ b/four_runtime.inc
+@@ -1,14 +1,20 @@
+ typedef struct FourRecipe {JSAtom atom[8];uint16_t arg[8];uint16_t n;} FourRecipe;
+ typedef struct FullPlan FullPlan;
++enum { FOUR_NONE, FOUR_FULL, FOUR_NUMERIC, FOUR_NESTED };
+ struct FourSite {
+-    FullPlan *plan;
++    void *plan;
+     JSValue negative;
+     uint32_t pc;
+     uint16_t argc;
++    uint8_t kind;
+ #ifdef FOUR_DIAG
+     FourDiag *diag;
+ #endif
+ };
++#ifndef FOUR_DIAG
++_Static_assert(sizeof(FourSite) == 32, "tagged constructor site");
++#endif
++static void ctor_publish(JSContext *ctx, FourSite *site, unsigned kind, void *plan);
+ struct FullPlan {
+     JSValue callee;
+     JSShape *final;
+@@ -117,7 +123,8 @@
+     for(unsigned i=0;i<r.n;i++)if(d[i].atom!=r.atom[i] || d[i].flags!=JS_PROP_C_W_E)return;
+     FOUR_COUNT(slot,eligible);
+ #ifndef FOUR_PROBE
+-    FullPlan*s=slot->plan;
++    FullPlan*s=slot->kind==FOUR_FULL ? slot->plan : NULL;
++    BOOL install=!s;
+     if(!s){
+         s=js_mallocz_rt(ctx->rt,sizeof(*s));
+         if(!s){FOLLOW(4);return;}
+@@ -125,12 +132,16 @@
+ #ifdef FOUR_DIAG
+         s->diag=slot->diag;follow_stats[9]++;follow_stats[10]+=sizeof(*s);
+ #endif
+-        slot->plan=s;FOLLOW(1);
++        FOLLOW(1);
+     }
+     JSValue old=s->callee;JSShape*oldfinal=s->final;
+     s->callee=JS_DupValue(ctx,callee);s->final=js_dup_shape(o->shape);s->recipe=r;
+     proto->is_prototype = 1;
+     s->proto_epoch = ctx->rt->proto_epoch_all == UINT32_MAX ? 0 : ctx->rt->proto_epoch_all;
++    if (install) {
++        ctor_publish(ctx, slot, FOUR_FULL, s);
++        return;
++    }
+     JSValue negative=slot->negative;slot->negative=JS_UNDEFINED;
+     FOUR_COUNT(s,fill);
+     JS_FreeValue(ctx,negative);
+@@ -156,6 +167,7 @@
+ #endif
+     FOUR_COUNT(s,guard);return 0;
+ }
+-#include "sparse_runtime.inc"
++#include "ctor_recipes.inc"
++#include "ctor_extended.inc"
+ static size_t four_extra_size(JSFunctionBytecode*b);
+ static void four_prepare(JSContext*ctx,JSFunctionBytecode*b);
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -6245,6 +6245,7 @@
+ #define XIC_COUNT(i) ((void)0)
+ #include "read_ic_runtime.inc"
+ #include "four_diag.inc"
++#define NEST_COUNT(k) ((void)0)
+ #include "four_runtime.inc"
+ #include "typed.inc"
+ 
+@@ -6719,7 +6720,8 @@
+                 else if (s->alt.secondary_shape)
+                     mark_func(rt, &s->alt.secondary_shape->header);
+             }
+-            for(uint32_t fi=0;fi<b->four_count;fi++){FourSite*ss=&b->four_sites[fi];JS_MarkValue(rt,ss->negative,mark_func);FullPlan*fs=ss->plan;if(fs){JS_MarkValue(rt,fs->callee,mark_func);if(fs->final)mark_func(rt,&fs->final->header);}}
++            for (uint32_t fi = 0; fi < b->four_count; fi++)
++                ctor_mark_site(rt, &b->four_sites[fi], mark_func);
+             if (b->realm)
+                 mark_func(rt, &b->realm->header);
+         }
+@@ -18363,18 +18365,19 @@
+             {
+                 FourSite*s=&b->four_sites[get_u16(pc)];call_argc=s->argc;pc+=2;
+                 call_argv=sp-call_argc;sf->cur_pc=pc;
+-                int fast=four_ctor_try(ctx,s,call_argv[-2],call_argv[-1],call_argv,&ret_val);
+-                if(!fast){
+-                    int eligible=four_ctor_slow_eligible(ctx,s,call_argv[-2],call_argv[-1],call_argc);
+-#ifdef FOUR_DIAG
+-                    FourSite*oldscope=four_ctor_observer;four_ctor_observer=eligible?s:NULL;
+-#endif
+-                    ret_val=JS_CallConstructorInternal(ctx,call_argv[-2],call_argv[-1],call_argc,call_argv,0);
+-#ifdef FOUR_DIAG
+-                    four_ctor_observer=oldscope;
+-#endif
+-                    if(eligible && !JS_IsException(ret_val))four_ctor_learn(ctx,s,call_argv[-2],ret_val);
+-                    else if(!JS_IsException(ret_val))sparse_remember(ctx,s,call_argv[-2]);
++                JSValue callee = call_argv[-2], target = call_argv[-1];
++                int fast = 0;
++                if (likely(s->kind == FOUR_FULL))
++                    fast = plan_try(ctx, s->plan, callee, target, call_argv, &ret_val);
++                else if (unlikely(s->kind >= FOUR_NUMERIC))
++                    fast = ctor_ext_try(ctx, s, callee, target, call_argv, &ret_val);
++                if (fast) {
++                    NEST_COUNT(W_ORTHO_CTOR);
++                } else if (ctor_negative(s, callee)) {
++                    NEST_COUNT(W_NEST_NEGATIVE);
++                    ret_val = JS_CallConstructorInternal(ctx, callee, target, call_argc, call_argv, 0);
++                } else {
++                    ret_val = four_ctor_slow_and_learn(ctx, s, callee, target, call_argv);
+                 }
+                 if(unlikely(JS_IsException(ret_val))){
+                     if(fast){
+@@ -36706,7 +36709,11 @@
+ #endif
+     if (b->byte_code_buf)
+         free_bytecode_atoms(rt, b->byte_code_buf, b->byte_code_len, TRUE);
+-    for(uint32_t fi=0;fi<b->four_count;fi++){FourSite*ss=&b->four_sites[fi];JS_FreeValueRT(rt,ss->negative);FullPlan*fs=ss->plan;if(fs){JS_FreeValueRT(rt,fs->callee);js_free_shape_null(rt,fs->final);js_free_rt(rt,fs);}}
++    for (uint32_t fi = 0; fi < b->four_count; fi++) {
++        FourSite *site = &b->four_sites[fi];
++        JS_FreeValueRT(rt, site->negative);
++        ctor_release_plan(rt, site->kind, site->plan);
++    }
+     rdi_free(rt, b);
+ 
+     if (b->vardefs) {
+--- /dev/null
++++ b/ctor_recipes.inc
+@@ -0,0 +1,97 @@
++typedef struct NumericRecipe {FourRecipe fields;JSValue zero[3];} NumericRecipe;
++static int np_slot(const uint8_t**pp,const uint8_t*end,int put){
++ const uint8_t*p=*pp;unsigned i;
++ if(p>=end)return -1;
++ if(*p>=(put?OP_put_arg0:OP_get_arg0) && *p<=(put?OP_put_arg3:OP_get_arg3)){i=*p-(put?OP_put_arg0:OP_get_arg0);p++;}
++ else if(*p==(put?OP_put_arg:OP_get_arg)&&end-p>=3){i=get_u16(p+1);p+=3;}else return -1;
++ *pp=p;return i;
++}
++static const uint8_t*np_jump(const uint8_t*p,const uint8_t*end,int conditional){
++ if(p>=end)return NULL;
++ if(*p==(conditional?OP_if_false8:OP_goto8)&&end-p>=2)return p+1+(int8_t)p[1];
++ if(!conditional&&*p==OP_goto16&&end-p>=3)return p+1+(int16_t)get_u16(p+1);
++ if(*p==(conditional?OP_if_false:OP_goto)&&end-p>=5)return p+1+(int32_t)get_u32(p+1);
++ return NULL;
++}
++static int np_zero(JSFunctionBytecode*b,const uint8_t**pp,const uint8_t*end,JSValue*out){
++ const uint8_t*p=*pp;JSValue v;
++ if(p>=end)return 0;
++ if(*p==OP_push_0){v=JS_NewInt32(NULL,0);p++;}
++ else if(*p==OP_push_const8&&end-p>=2&&p[1]<b->cpool_count){v=b->cpool[p[1]];p+=2;}
++ else if(*p==OP_push_const&&end-p>=5&&get_u32(p+1)<b->cpool_count){v=b->cpool[get_u32(p+1)];p+=5;}
++ else return 0;
++ if(!JS_IsNumber(v))return 0;
++ double n=JS_VALUE_GET_TAG(v)==JS_TAG_INT?JS_VALUE_GET_INT(v):JS_VALUE_GET_FLOAT64(v);
++ if(n!=0)return 0;*out=v;*pp=p;return 1;
++}
++static int np_recipe(JSFunctionBytecode*b,NumericRecipe*r){
++ const uint8_t*p=b->byte_code_buf,*end=p+b->byte_code_len;JSValue zeros[3];
++ if(b->func_kind!=JS_FUNC_NORMAL||b->arg_count!=3||b->var_count!=1||b->var_ref_count||b->closure_var_count||b->need_home_object||b->is_derived_class_constructor||!b->has_simple_parameter_list||end-p<3||p[0]!=OP_push_this||p[1]!=OP_put_loc0)return 0;
++ p+=2;int normalized=*p!=OP_get_loc0;
++ if(normalized){
++  unsigned seen=0;
++  for(unsigned i=0;i<3;i++){
++   int a=np_slot(&p,end,0);if(a<0||a>=3||(seen&(1u<<a))||p>=end||*p++!=OP_lnot)return 0;
++   const uint8_t*t=np_jump(p,end,1);if(!t)return 0;p+=(*p==OP_if_false8||*p==OP_goto8)?2:*p==OP_goto16?3:5;
++   if(!np_zero(b,&p,end,&zeros[a])||np_slot(&p,end,1)!=a||p!=t)return 0;seen|=1u<<a;
++  }
++ }
++ r->fields.n=3;
++ for(unsigned i=0;i<3;i++){
++  if(p>=end||*p++!=OP_get_loc0)return 0;
++  int a=np_slot(&p,end,0);if(a<0||a>=3)return 0;r->fields.arg[i]=a;
++  if(normalized)r->zero[i]=zeros[a];
++  else{
++   const uint8_t*f=np_jump(p,end,1);if(!f)return 0;p+=(*p==OP_if_false8||*p==OP_goto8)?2:*p==OP_goto16?3:5;
++   if(np_slot(&p,end,0)!=a)return 0;
++   const uint8_t*t=np_jump(p,end,0);if(!t)return 0;p+=(*p==OP_if_false8||*p==OP_goto8)?2:*p==OP_goto16?3:5;
++   if(p!=f||!np_zero(b,&p,end,&r->zero[i])||p!=t)return 0;
++  }
++  if(end-p<5||*p!=OP_put_field)return 0;r->fields.atom[i]=get_u32(p+1);p+=5;
++  for(unsigned j=0;j<i;j++)if(r->fields.atom[i]==r->fields.atom[j])return 0;
++ }
++ return p+1==end&&*p==OP_return_undef;
++}
++static int np_wrapper(JSFunctionBytecode*b,JSAtom*init,JSAtom*apply){
++ const uint8_t*p=b->byte_code_buf;
++ if(b->func_kind!=JS_FUNC_NORMAL||b->arg_count||b->var_count!=2||b->var_ref_count||b->closure_var_count||b->need_home_object||b->is_derived_class_constructor||!b->has_simple_parameter_list||b->byte_code_len!=22)return 0;
++ int special=p[2]==OP_special_object;
++#ifdef NP_OLD_FORWARD
++ special|=p[2]==OP_forward_ctor;
++#endif
++ if(p[0]!=OP_push_this||p[1]!=OP_put_loc0||!special||p[3]!=1 /* OP_SPECIAL_OBJECT_ARGUMENTS, declared later */||p[4]!=OP_put_loc1||(p[5]!=OP_get_loc0&&p[5]!=OP_v6_get_loc0)||(p[6]!=OP_get_field&&p[6]!=OP_get_field_rdi)||(p[11]!=OP_get_field2&&p[11]!=OP_get_field2_rdi)||p[16]!=OP_get_loc0||p[17]!=OP_get_loc1||p[18]!=OP_call_method||get_u16(p+19)!=2||p[21]!=OP_return_undef)return 0;
++ *init=p[6]==OP_get_field?get_u32(p+7):((ReadICSite*)(p+7+get_u32(p+7)))->atom;
++ *apply=p[11]==OP_get_field2?get_u32(p+12):((ReadICSite*)(p+12+get_u32(p+12)))->atom;
++ return 1;
++}
++static int np_data(JSObject*o,JSAtom atom,JSValue*out){
++ for(unsigned depth=0;o&&depth<32;depth++,o=o->shape->proto){
++  if(o->is_exotic)return 0;JSProperty*p;JSShapeProperty*d=find_own_property(&p,o,atom);
++  if(d){if(d->flags&JS_PROP_TMASK)return 0;*out=p->u.value;return 1;}
++ }return 0;
++}
++
++/* Parent plans preserve two physical objects. The child binding is resolved
++ * currently through ordinary data slots, never a saved constructor result. */
++typedef struct NestedRecipe {FourRecipe fields;uint16_t var;uint8_t kind,path_n;JSAtom path[4];JSValue constants[3];FourSite*child;} NestedRecipe;
++static int nest_recipe(JSFunctionBytecode*b,NestedRecipe*r){
++ memset(r,0,sizeof(*r));
++ if(b->arg_count==2&&plan_recipe(b,&r->fields)&&r->fields.n==2){r->kind=2;return 1;}
++ const uint8_t*p=b->byte_code_buf,*end=p+b->byte_code_len;
++ if(b->arg_count||b->var_count!=1||b->var_ref_count||b->func_kind!=JS_FUNC_NORMAL||b->need_home_object||b->is_derived_class_constructor||!b->has_simple_parameter_list||end-p<10||p[0]!=OP_push_this||p[1]!=OP_put_loc0||p[2]!=OP_get_loc0)return 0;p+=3;
++ if(end-p<3||*p!=OP_get_var)return 0;r->var=get_u16(p+1);p+=3;if(r->var>=b->closure_var_count)return 0;
++ while(end-p>=5&&(*p==OP_get_field||*p==OP_get_field_rdi)){
++  if(r->path_n==4)return 0;r->path[r->path_n++]=*p==OP_get_field?get_u32(p+1):((ReadICSite*)(p+1+get_u32(p+1)))->atom;p+=5;
++ }
++ if(!r->path_n||p>=end||*p++!=OP_dup)return 0;
++ for(unsigned n=0;n<3;n++)if(!np_zero(b,&p,end,&r->constants[n]))return 0;
++ if(end-p<3||*p!=OP_four_ctor||get_u16(p+1)>=b->four_count)return 0;
++ r->child=&b->four_sites[get_u16(p+1)];if(r->child->argc!=3)return 0;p+=3;
++ if(end-p!=6||*p!=OP_put_field||p[5]!=OP_return_undef)return 0;
++ r->fields.n=1;r->fields.atom[0]=get_u32(p+1);r->kind=1;return 1;
++}
++static int nest_binding(JSObject*initializer,const NestedRecipe*r,JSValue*out){
++ JSVarRef*v=initializer->u.func.var_refs[r->var];JSValue x=*v->pvalue;if(JS_IsUninitialized(x))return 0;
++ for(unsigned n=0;n<r->path_n;n++){if(JS_VALUE_GET_TAG(x)!=JS_TAG_OBJECT||!np_data(JS_VALUE_GET_OBJ(x),r->path[n],&x))return 0;}
++ *out=x;return JS_VALUE_GET_TAG(x)==JS_TAG_OBJECT;
++}
+--- /dev/null
++++ b/ctor_extended.inc
+@@ -0,0 +1,393 @@
++/* Shared runtime for the numeric and nested wrapper recipes. */
++typedef struct CtorSlot {
++    JSObject *holder;
++    uint32_t offset;
++} CtorSlot;
++
++typedef struct CtorTicket {
++    CtorSlot init, apply;
++    uint32_t epoch;
++} CtorTicket;
++
++typedef union CtorRecipe {
++    NumericRecipe numeric;
++    NestedRecipe nested;
++} CtorRecipe;
++
++typedef struct ExtendedPlan {
++    JSValue wrapper, initializer, apply;
++    JSShape *final;
++    CtorRecipe recipe;
++    JSAtom init_atom, apply_atom;
++    CtorTicket ticket;
++} ExtendedPlan;
++
++typedef struct ExtendedSeed {
++    unsigned kind;
++    JSValue initializer, apply, proto;
++    CtorRecipe recipe;
++    JSAtom init_atom, apply_atom;
++} ExtendedSeed;
++
++static inline BOOL ctor_matches(JSValueConst val, JSValueConst expected)
++{
++    return JS_VALUE_GET_TAG(val) == JS_TAG_OBJECT &&
++           JS_VALUE_GET_OBJ(val) == JS_VALUE_GET_OBJ(expected);
++}
++
++static BOOL ctor_data_slot(JSObject *o, JSAtom atom, CtorSlot *slot, JSValue *out)
++{
++    for (unsigned depth = 0; o && depth < 32; depth++, o = o->shape->proto) {
++        JSProperty *pr;
++        if (o->is_exotic)
++            return FALSE;
++        o->is_prototype = 1; /* Includes the initializer's own descriptors. */
++        JSShapeProperty *desc = find_own_property(&pr, o, atom);
++        if (desc) {
++            if (desc->flags & JS_PROP_TMASK)
++                return FALSE;
++            *slot = (CtorSlot){o, pr - o->prop};
++            *out = pr->u.value;
++            return TRUE;
++        }
++    }
++    return FALSE;
++}
++
++static BOOL ctor_resolve(JSObject *proto, JSAtom init, JSAtom apply,
++                         CtorTicket *ticket, JSValue *i, JSValue *a)
++{
++    if (!ctor_data_slot(proto, init, &ticket->init, i) ||
++        JS_VALUE_GET_TAG(*i) != JS_TAG_OBJECT)
++        return FALSE;
++    JSObject *f = JS_VALUE_GET_OBJ(*i);
++    if ((f->class_id != JS_CLASS_BYTECODE_FUNCTION &&
++         f->class_id != JS_CLASS_COLD_BYTECODE_FUNCTION) ||
++        !ctor_data_slot(f, apply, &ticket->apply, a) ||
++        JS_VALUE_GET_TAG(*a) != JS_TAG_OBJECT)
++        return FALSE;
++    JSObject *p = JS_VALUE_GET_OBJ(*a);
++    return p->class_id == JS_CLASS_C_FUNCTION &&
++           p->u.cfunc.cproto == JS_CFUNC_generic_magic && !p->u.cfunc.magic &&
++           p->u.cfunc.c_function.generic_magic == js_function_apply;
++}
++
++static const FourRecipe *ctor_fields(const CtorRecipe *recipe, unsigned kind)
++{
++    return kind == FOUR_NUMERIC ? &recipe->numeric.fields : &recipe->nested.fields;
++}
++
++static no_inline BOOL ctor_refresh_ticket(JSContext *ctx, ExtendedPlan *p,
++                                          const FourRecipe *fields)
++{
++    CtorTicket ticket;
++    JSValue i, a;
++    NEST_COUNT(W_NEST_TICKET_REFRESH);
++    if (!ctor_resolve(p->final->proto, p->init_atom, p->apply_atom, &ticket, &i, &a) ||
++        !ctor_matches(i, p->initializer) || !ctor_matches(a, p->apply) ||
++        !plan_chain(p->final->proto, fields))
++        return FALSE;
++    ticket.epoch = ctx->rt->proto_epoch_all;
++    p->ticket = ticket;
++    return TRUE;
++}
++
++/* Each cached holder is reachable from final->proto or the pinned initializer
++ * while the epoch matches. An invalid ticket is never dereferenced. Check the
++ * live slot values, since ordinary writes do not invalidate descriptors. */
++static force_inline BOOL ctor_ticket_ok(JSContext *ctx, ExtendedPlan *p,
++                                        const FourRecipe *fields)
++{
++    uint32_t epoch = ctx->rt->proto_epoch_all;
++    if (likely(epoch == p->ticket.epoch && epoch != UINT32_MAX)) {
++        const CtorSlot *i = &p->ticket.init, *a = &p->ticket.apply;
++        NEST_COUNT(W_NEST_TICKET_HIT);
++        return ctor_matches(i->holder->prop[i->offset].u.value, p->initializer) &&
++               ctor_matches(a->holder->prop[a->offset].u.value, p->apply);
++    }
++    return ctor_refresh_ticket(ctx, p, fields);
++}
++
++static BOOL numeric_args_ok(const NumericRecipe *r, const JSValue *args)
++{
++    for (unsigned i = 0; i < 3; i++)
++        if (!JS_IsNumber(args[r->fields.arg[i]]))
++            return FALSE;
++    return TRUE;
++}
++
++static JSValue numeric_value(JSValue v, JSValue zero)
++{
++    double n = JS_VALUE_GET_TAG(v) == JS_TAG_INT ? JS_VALUE_GET_INT(v) : JS_VALUE_GET_FLOAT64(v);
++    return n != 0 && !isnan(n) ? v : zero;
++}
++
++static ExtendedPlan *nested_child_plan(JSContext *ctx, const NestedRecipe *r,
++                                      JSObject *initializer)
++{
++    JSValue child;
++    if (!nest_binding(initializer, r, &child) || r->child->kind != FOUR_NUMERIC)
++        return NULL;
++    ExtendedPlan *p = r->child->plan;
++    if (!ctor_matches(child, p->wrapper))
++        return NULL;
++    JSObject *f = JS_VALUE_GET_OBJ(child);
++    if (!f->is_constructor || f->class_id != JS_CLASS_BYTECODE_FUNCTION || f->is_exotic ||
++        plan_proto(f) != p->final->proto || !numeric_args_ok(&p->recipe.numeric, r->constants) ||
++        !ctor_ticket_ok(ctx, p, &p->recipe.numeric.fields))
++        return NULL;
++    return p;
++}
++
++static JSValue numeric_create(JSContext *ctx, ExtendedPlan *p, const JSValue *args)
++{
++    JSValue val = JS_NewObjectFromShape(ctx, js_dup_shape(p->final), JS_CLASS_OBJECT, NULL);
++    if (likely(!JS_IsException(val))) {
++        JSObject *o = JS_VALUE_GET_OBJ(val);
++        for (unsigned i = 0; i < 3; i++)
++            o->prop[i].u.value = numeric_value(args[p->recipe.numeric.fields.arg[i]], p->recipe.numeric.zero[i]);
++    }
++    return val;
++}
++
++static no_inline int ctor_ext_try(JSContext *ctx, FourSite *site, JSValueConst c,
++                                  JSValueConst target, JSValue *args, JSValue *out)
++{
++    ExtendedPlan *p = site->plan;
++    JSObject *f;
++    if (!ctor_matches(c, p->wrapper) || !plan_base(ctx, c, target, site->argc, &f) ||
++        plan_proto(f) != p->final->proto)
++        return 0;
++    if (site->kind == FOUR_NUMERIC) {
++        if (!numeric_args_ok(&p->recipe.numeric, args) ||
++            !ctor_ticket_ok(ctx, p, &p->recipe.numeric.fields) ||
++            js_check_stack_overflow(ctx->rt, 4096 + sizeof(JSValue) * (size_t)site->argc * 2))
++            return 0;
++        for (unsigned i = 0; i < 4; i++)
++            if (js_poll_interrupts(ctx))
++                return 0;
++        *out = numeric_create(ctx, p, args);
++        NEST_COUNT(W_NEST_NUMERIC);
++        return 1;
++    }
++
++    const NestedRecipe *r = &p->recipe.nested;
++    if (!ctor_ticket_ok(ctx, p, &r->fields))
++        return 0;
++    /* Both allocations fit under the GC threshold and the old stack budget.
++     * No callback may run between validation and the final store. */
++    size_t budget = 16 * JS_MALLOC_ARENA_SIZE;
++    size_t used = ctx->rt->malloc_ctx.malloc_state.malloc_size;
++    if (used > SIZE_MAX - budget || used + budget > ctx->rt->malloc_gc_threshold ||
++        js_check_stack_overflow(ctx->rt, 8192 + sizeof(JSValue) * (size_t)site->argc * 2))
++        return 0;
++    ExtendedPlan *child = NULL;
++    if (r->kind == 1) {
++        child = nested_child_plan(ctx, r, JS_VALUE_GET_OBJ(p->initializer));
++        if (!child)
++            return 0;
++    }
++    for (unsigned i = 0; i < 4; i++)
++        if (js_poll_interrupts(ctx))
++            return 0;
++    *out = JS_NewObjectFromShape(ctx, js_dup_shape(p->final), JS_CLASS_OBJECT, NULL);
++    if (JS_IsException(*out))
++        return 1;
++    JSObject *o = JS_VALUE_GET_OBJ(*out);
++    if (child) {
++        o->prop[0].u.value = JS_UNDEFINED;
++        /* Interrupt hooks are excluded by plan_base. Preserve the child
++         * polls at the same point, with no second child validation. */
++        for (unsigned i = 0; i < 4; i++)
++            js_poll_interrupts(ctx);
++        JSValue val = numeric_create(ctx, child, r->constants);
++        if (JS_IsException(val)) {
++            JS_FreeValue(ctx, *out);
++            *out = val;
++            return 1;
++        }
++        o->prop[0].u.value = val;
++        NEST_COUNT(W_NEST_CHILD);
++    } else {
++        for (unsigned i = 0; i < 2; i++)
++            o->prop[i].u.value = JS_DupValue(ctx, args[r->fields.arg[i]]);
++    }
++    NEST_COUNT(W_NEST_PARENT);
++    return 1;
++}
++
++static void ctor_release_plan(JSRuntime *rt, unsigned kind, void *plan)
++{
++    if (kind == FOUR_NONE)
++        return;
++    if (kind == FOUR_FULL) {
++        FullPlan *p = plan;
++        JS_FreeValueRT(rt, p->callee);
++        js_free_shape_null(rt, p->final);
++    } else {
++        ExtendedPlan *p = plan;
++        JS_FreeValueRT(rt, p->wrapper);
++        JS_FreeValueRT(rt, p->initializer);
++        JS_FreeValueRT(rt, p->apply);
++        js_free_shape_null(rt, p->final);
++    }
++    js_free_rt(rt, plan);
++}
++
++static void ctor_mark_site(JSRuntime *rt, FourSite *site, JS_MarkFunc *mark)
++{
++    JS_MarkValue(rt, site->negative, mark);
++    if (site->kind == FOUR_FULL) {
++        FullPlan *p = site->plan;
++        JS_MarkValue(rt, p->callee, mark);
++        mark(rt, &p->final->header);
++    } else if (site->kind != FOUR_NONE) {
++        ExtendedPlan *p = site->plan;
++        JS_MarkValue(rt, p->wrapper, mark);
++        JS_MarkValue(rt, p->initializer, mark);
++        JS_MarkValue(rt, p->apply, mark);
++        mark(rt, &p->final->header);
++    }
++}
++
++static void ctor_publish(JSContext *ctx, FourSite *site, unsigned kind, void *plan)
++{
++    void *old_plan = site->plan;
++    unsigned old_kind = site->kind;
++    JSValue negative = site->negative;
++    site->kind = kind;
++    site->plan = plan;
++    site->negative = JS_UNDEFINED;
++    ctor_release_plan(ctx->rt, old_kind, old_plan);
++    JS_FreeValue(ctx, negative);
++}
++
++static unsigned ctor_seed(JSContext *ctx, FourSite *site, JSValueConst c,
++                          JSValueConst target, JSValue *args, ExtendedSeed *seed)
++{
++    unsigned argc = site->argc;
++    if (argc != 0 && argc != 2 && argc != 3)
++        return FOUR_NONE;
++    JSObject *f, *proto;
++    JSAtom init, apply;
++    JSValue i, a;
++    CtorTicket ticket;
++    NEST_COUNT(W_NEST_SEED);
++    if (!plan_base(ctx, c, target, argc, &f) ||
++        !np_wrapper(f->u.func.function_bytecode, &init, &apply) ||
++        !(proto = plan_proto(f)) || !ctor_resolve(proto, init, apply, &ticket, &i, &a))
++        return FOUR_NONE;
++    JSObject *initializer = JS_VALUE_GET_OBJ(i);
++    JSFunctionBytecode *b = initializer->u.func.function_bytecode;
++    unsigned kind = FOUR_NUMERIC;
++    if (argc == 3) {
++        if (!np_recipe(b, &seed->recipe.numeric) || !numeric_args_ok(&seed->recipe.numeric, args) ||
++            js_check_stack_overflow(ctx->rt, 4096 + sizeof(JSValue) * (size_t)argc * 2))
++            return FOUR_NONE;
++    } else {
++        NestedRecipe *r = &seed->recipe.nested;
++        kind = FOUR_NESTED;
++        if (initializer->class_id != JS_CLASS_BYTECODE_FUNCTION ||
++            !nest_recipe(b, r) || r->kind != (argc ? 2 : 1) ||
++            (r->kind == 1 && !nested_child_plan(ctx, r, initializer)))
++            return FOUR_NONE;
++    }
++    if (!plan_chain(proto, ctor_fields(&seed->recipe, kind)))
++        return FOUR_NONE;
++    seed->initializer = JS_DupValue(ctx, i);
++    seed->apply = JS_DupValue(ctx, a);
++    seed->proto = JS_DupValue(ctx, JS_MKPTR(JS_TAG_OBJECT, proto));
++    seed->init_atom = init;
++    seed->apply_atom = apply;
++    return kind;
++}
++
++static void ctor_learn(JSContext *ctx, FourSite *site, JSValueConst c,
++                       JSValueConst result, const ExtendedSeed *seed)
++{
++    if (JS_VALUE_GET_TAG(result) != JS_TAG_OBJECT)
++        return;
++    JSObject *proto = plan_proto(JS_VALUE_GET_OBJ(c));
++    JSObject *o = JS_VALUE_GET_OBJ(result);
++    const FourRecipe *fields = ctor_fields(&seed->recipe, seed->kind);
++    CtorTicket ticket;
++    JSValue i, a;
++    if (proto != JS_VALUE_GET_OBJ(seed->proto) ||
++        !ctor_resolve(proto, seed->init_atom, seed->apply_atom, &ticket, &i, &a) ||
++        !ctor_matches(i, seed->initializer) || !ctor_matches(a, seed->apply) ||
++        !plan_chain(proto, fields) ||
++        o->class_id != JS_CLASS_OBJECT || o->is_exotic || !o->shape->is_hashed ||
++        o->shape->proto != proto || o->shape->prop_count != fields->n ||
++        o->shape->deleted_prop_count)
++        return;
++    const JSShapeProperty *desc = get_shape_prop(o->shape);
++    for (unsigned j = 0; j < fields->n; j++)
++        if (desc[j].atom != fields->atom[j] || desc[j].flags != JS_PROP_C_W_E)
++            return;
++    if (seed->kind == FOUR_NESTED && seed->recipe.nested.kind == 1 &&
++        !nested_child_plan(ctx, &seed->recipe.nested, JS_VALUE_GET_OBJ(i)))
++        return;
++    ExtendedPlan *p = js_malloc_rt(ctx->rt, sizeof(*p));
++    if (!p)
++        return;
++    p->wrapper = JS_DupValue(ctx, c);
++    p->initializer = JS_DupValue(ctx, i);
++    p->apply = JS_DupValue(ctx, a);
++    p->final = js_dup_shape(o->shape);
++    p->recipe = seed->recipe;
++    p->init_atom = seed->init_atom;
++    p->apply_atom = seed->apply_atom;
++    ticket.epoch = ctx->rt->proto_epoch_all;
++    p->ticket = ticket;
++    NEST_COUNT(W_NEST_PUBLISH);
++    ctor_publish(ctx, site, seed->kind, p);
++}
++
++static force_inline BOOL ctor_negative(FourSite *site, JSValueConst callee)
++{
++    return JS_VALUE_GET_TAG(site->negative) == JS_TAG_OBJECT &&
++           ctor_matches(callee, site->negative);
++}
++
++static void ctor_remember_negative(JSContext *ctx, FourSite *site, JSValueConst callee)
++{
++    if (JS_VALUE_GET_TAG(callee) != JS_TAG_OBJECT)
++        return;
++    JSObject *f = JS_VALUE_GET_OBJ(callee);
++    if (f->class_id == JS_CLASS_COLD_BYTECODE_FUNCTION)
++        return;
++    if (f->class_id == JS_CLASS_BYTECODE_FUNCTION) {
++        JSFunctionBytecode *b = f->u.func.function_bytecode;
++        FourRecipe r;
++        JSAtom init, apply;
++        if (!b->read_ic_ready || plan_recipe(b, &r) || np_wrapper(b, &init, &apply))
++            return;
++    }
++    JSValue old = site->negative;
++    site->negative = JS_DupValue(ctx, callee);
++    JS_FreeValue(ctx, old);
++}
++
++static no_inline JSValue four_ctor_slow_and_learn(JSContext *ctx, FourSite *site,
++                                                  JSValueConst callee, JSValueConst target,
++                                                  JSValue *args)
++{
++    ExtendedSeed seed = {0};
++    seed.kind = ctor_seed(ctx, site, callee, target, args, &seed);
++    BOOL full = !seed.kind && plan_slow_eligible(ctx, callee, target, site->argc);
++    JSValue result = JS_CallConstructorInternal(ctx, callee, target, site->argc, args, 0);
++    if (!JS_IsException(result)) {
++        if (seed.kind)
++            ctor_learn(ctx, site, callee, result, &seed);
++        else if (full)
++            plan_learn(ctx, site, callee, result);
++        else
++            ctor_remember_negative(ctx, site, callee);
++    }
++    if (seed.kind) {
++        JS_FreeValue(ctx, seed.initializer);
++        JS_FreeValue(ctx, seed.apply);
++        JS_FreeValue(ctx, seed.proto);
++    }
++    return result;
++}

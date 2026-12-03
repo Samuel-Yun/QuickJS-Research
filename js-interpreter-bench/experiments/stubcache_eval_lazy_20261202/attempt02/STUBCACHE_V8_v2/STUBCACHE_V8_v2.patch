@@ -1,0 +1,11 @@
+--- a/read_ic_opcodes.inc
++++ b/read_ic_opcodes.inc
+@@ -45,7 +45,7 @@
+         atom = site->atom;                                              \
+         if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {            \
+             p = origin = JS_VALUE_GET_OBJ(obj);                         \
+-            if (stub_cache_probe(ctx, p, atom, &val))                           \
++            if (site->shape && (keep || site->alt.secondary_shape) && stub_cache_probe(ctx, p, atom, &val))                           \
+                 goto name ## _done;                                             \
+             PIC_COUNT(W_STUB_NORMAL);                                           \
+             for (;;) {                                                  \

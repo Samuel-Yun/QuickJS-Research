@@ -1,0 +1,1183 @@
+--- a/quickjs-opcode.h
++++ b/quickjs-opcode.h
+@@ -370,11 +370,11 @@
+ DEF(put_field_shared, 5, 2, 0, u32)
+ DEF(four_ctor,3,0,0,u16)
+ DEF(typed_get_u8,1,2,1,none)
+-DEF(typed_get_i32,1,2,1,none)
+-DEF(typed_get_f64,1,2,1,none)
++DEF(typed_get_multi,1,2,1,none)
+ DEF(typed_put_u8,1,3,0,none)
+-DEF(typed_put_i32,1,3,0,none)
+-DEF(typed_put_f64,1,3,0,none)
++DEF(typed_put_multi,1,3,0,none)
++DEF(pic_method_loc0,1,0,1,none)
++DEF(pic_method_arg0,1,0,1,none)
+ #undef DEF
+ #undef def
+ #endif  /* DEF */
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -691,6 +691,8 @@
+ } JSFunctionKindEnum;
+ 
+ #include "read_ic_types.h"
++#define STORE_TRANSITION_ENABLED 1
++#include "store_transition_types.h"
+ 
+ typedef struct FourSite FourSite;
+ typedef struct JSFunctionBytecode {
+@@ -724,9 +726,12 @@
+     JSValue *cpool; /* constant pool (self pointer) */
+     int cpool_count;
+     int closure_var_count;
++    StoreSite *store_sites;
++    uint32_t store_count;
+     ReadICSite *read_ic_sites;
+     uint32_t read_ic_count;
+     uint8_t read_ic_ready;
++    uint8_t cold_visits, cold_active;
+     FourSite *four_sites;
+     uint32_t four_count;
+     uint32_t typed_disabled;
+@@ -1300,6 +1305,10 @@
+ static BOOL js_same_value_zero(JSContext *ctx, JSValueConst op1, JSValueConst op2);
+ static JSValue JS_ToObject(JSContext *ctx, JSValueConst val);
+ static JSValue JS_ToObjectFree(JSContext *ctx, JSValue val);
++static JSProperty *add_property_observed(JSContext *ctx, JSObject *p,
++    JSAtom prop, int prop_flags, StoreObservation *observation);
++static void st_capture(JSContext *ctx, StoreObservation *o, JSObject *p,
++    JSShape *from, JSShape *to, JSAtom atom, int flags);
+ static JSProperty *add_property(JSContext *ctx,
+                                 JSObject *p, JSAtom prop, int prop_flags);
+ static void free_property(JSRuntime *rt, JSProperty *pr, int prop_flags);
+@@ -6243,10 +6252,12 @@
+ 
+ #define REF_COUNT(i) ((void)0)
+ #define XIC_COUNT(i) ((void)0)
++#define PIC_COUNT(k) ((void)0)
+ #include "read_ic_runtime.inc"
+ #include "four_diag.inc"
+ #define NEST_COUNT(k) ((void)0)
+ #include "four_runtime.inc"
++#include "store_transition_runtime.inc"
+ #include "typed.inc"
+ 
+ /* indicate that the object may be part of a function prototype cycle */
+@@ -6711,12 +6722,18 @@
+             for(i = 0; i < b->cpool_count; i++) {
+                 JS_MarkValue(rt, b->cpool[i], mark_func);
+             }
++            for (uint32_t si = 0; si < b->store_count; si++) {
++                StoreSite *s = &b->store_sites[si];
++                st_mark(rt,s,mark_func);
++            }
+             for (uint32_t ri = 0; ri < b->read_ic_count; ri++) {
+                 ReadICSite *s = &b->read_ic_sites[ri];
+                 if (s->shape)
+                     mark_func(rt, &s->shape->header);
+                 if (s->secondary_offset == RDI_PROTO_SENTINEL)
+-                    mark_func(rt, &s->alt.proto_read->holder->header);
++                    proto_read_mark(rt,s->alt.proto_read,mark_func);
++                else if (s->secondary_offset == RDI_OWN_PIC)
++                    own_pic_mark(rt,s->alt.own_pic,mark_func);
+                 else if (s->alt.secondary_shape)
+                     mark_func(rt, &s->alt.secondary_shape->header);
+             }
+@@ -9287,8 +9304,10 @@
+ 
+ /* Note: the property value is not initialized. Return NULL if memory
+    error. */
+-static JSProperty *add_property(JSContext *ctx,
+-                                JSObject *p, JSAtom prop, int prop_flags)
++static JSProperty *add_property(JSContext *ctx, JSObject *p, JSAtom prop, int flags)
++{ return add_property_observed(ctx, p, prop, flags, NULL); }
++static JSProperty *add_property_observed(JSContext *ctx,
++    JSObject *p, JSAtom prop, int prop_flags, StoreObservation *observation)
+ {
+     JSShape *sh, *new_sh;
+ 
+@@ -9325,6 +9344,7 @@
+             if (new_sh) ex_edge_fill(ctx->rt,sh,prop,prop_flags,new_sh);
+         }
+         if (new_sh) {
++            st_capture(ctx, observation, p, sh, new_sh, prop, prop_flags);
+             /* matching shape found: use it */
+             /*  the property array may need to be resized */
+             if (new_sh->prop_size != sh->prop_size) {
+@@ -9791,7 +9811,10 @@
+    JS_PROP_THROW_STRICT. 'this_obj' is the receiver. If obj !=
+    this_obj, then obj must be an object (Reflect.set case). */
+ int JS_SetPropertyInternal(JSContext *ctx, JSValueConst obj,
+-                           JSAtom prop, JSValue val, JSValueConst this_obj, int flags)
++    JSAtom prop, JSValue val, JSValueConst this_obj, int flags)
++{ return js_set_property_observed(ctx, obj, prop, val, this_obj, flags, NULL); }
++static int js_set_property_observed(JSContext *ctx, JSValueConst obj,
++    JSAtom prop, JSValue val, JSValueConst this_obj, int flags, StoreObservation *observation)
+ {
+     JSObject *p, *p1;
+     JSShapeProperty *prs;
+@@ -10011,7 +10034,7 @@
+         } else {
+             if (unlikely(p->class_id == JS_CLASS_GLOBAL_OBJECT))
+                 goto generic_create_prop;
+-            pr = add_property(ctx, p, prop, JS_PROP_C_W_E);
++            pr = add_property_observed(ctx, p, prop, JS_PROP_C_W_E, observation);
+             if (unlikely(!pr)) {
+                 JS_FreeValue(ctx, val);
+                 return -1;
+@@ -17917,6 +17940,24 @@
+     *sp++ = JS_DupValue(ctx, receiver);                                 \
+ } while (0)
+ 
++#define PIC_METHOD_BORROW(slot) do {                                       \
++    JSValue receiver=(slot), val;                                          \
++    if (JS_VALUE_GET_TAG(receiver)==JS_TAG_OBJECT) {                       \
++        JSObject *o=JS_VALUE_GET_OBJ(receiver);                             \
++        ReadICSite *s=(ReadICSite *)(pc+1+get_u32(pc+1));                    \
++        if (o->class_id==JS_CLASS_OBJECT && !o->is_exotic &&                \
++            s->secondary_offset==RDI_PROTO_SENTINEL &&                     \
++            proto_pic_try(ctx,s,o->shape,&val)) {                           \
++            *sp++=JS_DupValue(ctx,receiver);                                \
++            *sp++=val;                                                     \
++            pc+=5;                                                        \
++            PIC_COUNT(W_PIC_METHOD_FUSED);                                 \
++            break;                                                        \
++        }                                                                 \
++    }                                                                     \
++    *sp++=JS_DupValue(ctx,receiver);                                       \
++} while (0)
++
+ #if !DIRECT_DISPATCH
+ #define SWITCH(pc)      switch (opcode = *pc++)
+ #define CASE(op)        case op
+@@ -18794,6 +18835,8 @@
+         CASE(OP_set_loc2): set_value(ctx, &var_buf[2], JS_DupValue(ctx, sp[-1])); BREAK;
+         CASE(OP_set_loc3): set_value(ctx, &var_buf[3], JS_DupValue(ctx, sp[-1])); BREAK;
+         CASE(OP_get_arg0): *sp++ = JS_DupValue(ctx, arg_buf[0]); BREAK;
++        CASE(OP_pic_method_loc0): PIC_METHOD_BORROW(var_buf[0]); BREAK;
++        CASE(OP_pic_method_arg0): PIC_METHOD_BORROW(arg_buf[0]); BREAK;
+         CASE(OP_v6_get_arg0): V6_PREPARED_BORROW(arg_buf[0]); BREAK;
+         CASE(OP_get_arg1): *sp++ = JS_DupValue(ctx, arg_buf[1]); BREAK;
+         CASE(OP_get_arg2): *sp++ = JS_DupValue(ctx, arg_buf[2]); BREAK;
+@@ -19374,7 +19417,11 @@
+             
+         CASE(OP_put_field_shared):
+             {
+-                ReadICSite *site = (ReadICSite *)(pc + get_u32(pc));
++                uint32_t operand = get_u32(pc);
++                if (operand & ST_OPERAND_TAG) {
++                    goto put_field_store;
++                }
++                ReadICSite *site = (ReadICSite *)(pc + operand);
+                 JSValue obj = sp[-2];
+                 pc += 4;
+                 if (JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT) {
+@@ -19397,6 +19444,30 @@
+                 JS_FreeValue(ctx, obj);
+                 sp -= 2;
+                 if (unlikely(ret < 0)) goto exception;
++            }
++            BREAK;
++
++        put_field_store:
++            {
++                StoreSite *site=&b->store_sites[get_u32(pc)&~ST_OPERAND_TAG];
++                JSValue obj=sp[-2];
++                pc+=4;
++                XIC_COUNT(W_IC_WRITE);
++                if (JS_VALUE_GET_TAG(obj)==JS_TAG_OBJECT) {
++                    JSObject *p=JS_VALUE_GET_OBJ(obj);
++                    if (p->shape==site->to && p->class_id==JS_CLASS_OBJECT && !p->is_exotic) {
++                        set_value(ctx,&p->prop[site->offset].u.value,sp[-1]);
++                        XIC_COUNT(W_IC_OVERWRITE);
++                        JS_FreeValue(ctx,obj);
++                        sp-=2;
++                        BREAK;
++                    }
++                }
++                sf->cur_pc=pc;
++                int ret=st_miss(ctx,site,obj,sp[-1]);
++                JS_FreeValue(ctx,obj);
++                sp-=2;
++                if (unlikely(ret<0)) goto exception;
+             }
+             BREAK;
+ 
+@@ -19666,7 +19737,7 @@
+                 JSValue obj = sp[-2], key = sp[-1];
+                 if (JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT ||
+                     JS_VALUE_GET_OBJ(obj)->class_id != JS_CLASS_UINT8_ARRAY) {
+-                    typed_deopt(b, pc, OP_get_array_el);
++                    typed_miss(b,pc,obj,OP_typed_get_multi,OP_get_array_el);
+                     goto typed_get_fallback;
+                 }
+                 if (JS_VALUE_GET_TAG(key) == JS_TAG_INT) {
+@@ -19683,48 +19754,19 @@
+                 }
+                 goto typed_get_fallback;
+             }
+-        CASE(OP_typed_get_i32):
++        CASE(OP_typed_get_multi):
+             {
+-                JSValue obj = sp[-2], key = sp[-1];
+-                if (JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT ||
+-                    JS_VALUE_GET_OBJ(obj)->class_id != JS_CLASS_INT32_ARRAY) {
+-                    typed_deopt(b, pc, OP_get_array_el);
+-                    goto typed_get_fallback;
++                JSValue val;
++                int status=typed_get_extra(ctx,sp[-2],sp[-1],&val);
++                if (status>0) {
++                    JS_FreeValue(ctx,sp[-2]);
++                    sp[-2]=val;
++                    --sp;
++                    REF_COUNT(W_REF_HIT);
++                    BREAK;
+                 }
+-                if (JS_VALUE_GET_TAG(key) == JS_TAG_INT) {
+-                    JSObject *p = JS_VALUE_GET_OBJ(obj);
+-                    uint32_t i = JS_VALUE_GET_INT(key);
+-                    if (i < (uint32_t)p->u.array.count) {
+-                        JSValue result = JS_NewInt32(ctx, p->u.array.u.int32_ptr[i]);
+-                        JS_FreeValue(ctx, obj);
+-                        sp[-2] = result;
+-                        --sp;
+-                        REF_COUNT(W_REF_HIT);
+-                        BREAK;
+-                    }
+-                }
+-                goto typed_get_fallback;
+-            }
+-        CASE(OP_typed_get_f64):
+-            {
+-                JSValue obj = sp[-2], key = sp[-1];
+-                if (JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT ||
+-                    JS_VALUE_GET_OBJ(obj)->class_id != JS_CLASS_FLOAT64_ARRAY) {
+-                    typed_deopt(b, pc, OP_get_array_el);
+-                    goto typed_get_fallback;
+-                }
+-                if (JS_VALUE_GET_TAG(key) == JS_TAG_INT) {
+-                    JSObject *p = JS_VALUE_GET_OBJ(obj);
+-                    uint32_t i = JS_VALUE_GET_INT(key);
+-                    if (i < (uint32_t)p->u.array.count) {
+-                        JSValue result = __JS_NewFloat64(ctx, p->u.array.u.double_ptr[i]);
+-                        JS_FreeValue(ctx, obj);
+-                        sp[-2] = result;
+-                        --sp;
+-                        REF_COUNT(W_REF_HIT);
+-                        BREAK;
+-                    }
+-                }
++                if (status<0)
++                    typed_deopt(b,pc,OP_get_array_el);
+                 goto typed_get_fallback;
+             }
+         CASE(OP_get_array_el):
+@@ -19845,7 +19887,7 @@
+                 JSValue obj = sp[-3], key = sp[-2];
+                 if (JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT ||
+                     JS_VALUE_GET_OBJ(obj)->class_id != JS_CLASS_UINT8_ARRAY) {
+-                    typed_deopt(b, pc, OP_put_array_el);
++                    typed_miss(b,pc,obj,OP_typed_put_multi,OP_put_array_el);
+                     goto typed_put_fallback;
+                 }
+                 if (JS_VALUE_GET_TAG(key) == JS_TAG_INT) {
+@@ -19863,53 +19905,17 @@
+                 }
+                 goto typed_put_fallback;
+             }
+-        CASE(OP_typed_put_i32):
++        CASE(OP_typed_put_multi):
+             {
+-                JSValue obj = sp[-3], key = sp[-2];
+-                if (JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT ||
+-                    JS_VALUE_GET_OBJ(obj)->class_id != JS_CLASS_INT32_ARRAY) {
+-                    typed_deopt(b, pc, OP_put_array_el);
+-                    goto typed_put_fallback;
++                int status=typed_put_extra(sp[-3],sp[-2],sp[-1]);
++                if (status>0) {
++                    JS_FreeValue(ctx,sp[-3]);
++                    sp-=3;
++                    REF_COUNT(W_REF_WRITE);
++                    BREAK;
+                 }
+-                if (JS_VALUE_GET_TAG(key) == JS_TAG_INT) {
+-                    JSObject *p = JS_VALUE_GET_OBJ(obj);
+-                    uint32_t i = JS_VALUE_GET_INT(key);
+-                    if (i < (uint32_t)p->u.array.count) {
+-                        if (JS_VALUE_GET_TAG(sp[-1]) != JS_TAG_INT)
+-                            goto typed_put_fallback;
+-                        p->u.array.u.int32_ptr[i] = JS_VALUE_GET_INT(sp[-1]);
+-                        JS_FreeValue(ctx, obj);
+-                        sp -= 3;
+-                        REF_COUNT(W_REF_WRITE);
+-                        BREAK;
+-                    }
+-                }
+-                goto typed_put_fallback;
+-            }
+-        CASE(OP_typed_put_f64):
+-            {
+-                JSValue obj = sp[-3], key = sp[-2];
+-                if (JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT ||
+-                    JS_VALUE_GET_OBJ(obj)->class_id != JS_CLASS_FLOAT64_ARRAY) {
+-                    typed_deopt(b, pc, OP_put_array_el);
+-                    goto typed_put_fallback;
+-                }
+-                if (JS_VALUE_GET_TAG(key) == JS_TAG_INT) {
+-                    JSObject *p = JS_VALUE_GET_OBJ(obj);
+-                    uint32_t i = JS_VALUE_GET_INT(key);
+-                    if (i < (uint32_t)p->u.array.count) {
+-                        if (JS_VALUE_GET_NORM_TAG(sp[-1]) == JS_TAG_FLOAT64)
+-                            p->u.array.u.double_ptr[i] = JS_VALUE_GET_FLOAT64(sp[-1]);
+-                        else if (JS_VALUE_GET_TAG(sp[-1]) == JS_TAG_INT)
+-                            p->u.array.u.double_ptr[i] = JS_VALUE_GET_INT(sp[-1]);
+-                        else
+-                            goto typed_put_fallback;
+-                        JS_FreeValue(ctx, obj);
+-                        sp -= 3;
+-                        REF_COUNT(W_REF_WRITE);
+-                        BREAK;
+-                    }
+-                }
++                if (status<0)
++                    typed_deopt(b,pc,OP_put_array_el);
+                 goto typed_put_fallback;
+             }
+         CASE(OP_put_array_el):
+@@ -21099,16 +21105,28 @@
+     JSFunctionBytecode *b = p->u.func.function_bytecode;
+     if (js_check_stack_overflow(ctx->rt, 0))
+         return JS_ThrowStackOverflow(ctx);
+-    if (!b->read_ic_ready)
+-        rdi_prepare(ctx, b);
+-    p->class_id = JS_CLASS_BYTECODE_FUNCTION;
+-    /* The existing class-call dispatchers supply writable argv whenever
+-       COPY_ARGV is clear. Preserve that ownership contract exactly. */
++    BOOL active=b->cold_active;
++    if (!b->read_ic_ready) {
++        if (b->cold_visits<2)
++            b->cold_visits++;
++        if (b->cold_visits==2 && !active) {
++            rdi_prepare(ctx,b);
++            PIC_COUNT(W_PIC_LAZY);
++        } else {
++            b->cold_active=1;
++        }
++    }
++    p->class_id=JS_CLASS_BYTECODE_FUNCTION;
++    JSValue ret;
+     if (flags & JS_CALL_FLAG_CONSTRUCTOR)
+-        return JS_CallConstructorInternal(ctx, func_obj, this_obj, argc,
+-                                          (JSValue *)argv, flags);
+-    return JS_CallInternal(ctx, func_obj, this_obj, JS_UNDEFINED, argc,
+-                           (JSValue *)argv, flags);
++        ret=JS_CallConstructorInternal(ctx,func_obj,this_obj,argc,(JSValue *)argv,flags);
++    else
++        ret=JS_CallInternal(ctx,func_obj,this_obj,JS_UNDEFINED,argc,(JSValue *)argv,flags);
++    if (!b->read_ic_ready) {
++        b->cold_active=active;
++        p->class_id=JS_CLASS_COLD_BYTECODE_FUNCTION;
++    }
++    return ret;
+ }
+ 
+ JSValue JS_Call(JSContext *ctx, JSValueConst func_obj, JSValueConst this_obj,
+@@ -32523,7 +32541,10 @@
+ }
+ 
+ #include "four_prepare.inc"
++#define rdi_prepare rdi_prepare_inner
+ #include "read_ic_prepare.inc"
++#undef rdi_prepare
++#include "store_transition_prepare.inc"
+ 
+ static void free_bytecode_atoms(JSRuntime *rt,
+                                 const uint8_t *bc_buf, int bc_len,
+@@ -36674,19 +36695,8 @@
+         list_del(&fd->link);
+     }
+ 
+-    BOOL from_eval = FALSE;
+-    for (JSFunctionDef *origin = fd; origin; origin = origin->parent) {
+-        if (origin->is_eval &&
+-            (origin->eval_type == JS_EVAL_TYPE_DIRECT ||
+-             origin->eval_type == JS_EVAL_TYPE_INDIRECT)) {
+-            from_eval = TRUE;
+-            break;
+-        }
+-    }
+     js_free(ctx, fd);
+-    /* Static/module code keeps eager preparation. Only ordinary eval-origin
+-       functions use the cold trampoline; suspended images remain eager. */
+-    if ((b->func_kind != JS_FUNC_NORMAL || !from_eval) && rdi_prepare(ctx, b) < 0) {
++    if (b->func_kind != JS_FUNC_NORMAL && rdi_prepare(ctx, b) < 0) {
+         JS_FreeValue(ctx, JS_MKPTR(JS_TAG_FUNCTION_BYTECODE, b));
+         return JS_EXCEPTION;
+     }
+@@ -36714,6 +36724,7 @@
+         JS_FreeValueRT(rt, site->negative);
+         ctor_release_plan(rt, site->kind, site->plan);
+     }
++    st_free(rt, b);
+     rdi_free(rt, b);
+ 
+     if (b->vardefs) {
+@@ -38152,11 +38163,17 @@
+     pos = 0;
+     while (pos < bc_len) {
+         op = bc_buf[pos];
++        if (op == OP_put_field_shared && (get_u32(bc_buf+pos+1) & ST_OPERAND_TAG)) {
++            StoreSite *site = &b->store_sites[get_u32(bc_buf+pos+1) & ~ST_OPERAND_TAG];
++            op = OP_put_field; bc_buf[pos] = op; put_u32(bc_buf+pos+1, site->atom);
++        }
+         if(op==OP_four_ctor){FourSite*fs=&b->four_sites[get_u16(bc_buf+pos+1)];op=OP_call_constructor;bc_buf[pos]=op;put_u16(bc_buf+pos+1,fs->argc);}
+-        if (op >= OP_typed_get_u8 && op <= OP_typed_get_f64)
++        if (op >= OP_typed_get_u8 && op <= OP_typed_get_multi)
+             bc_buf[pos] = op = OP_get_array_el;
+-        if (op >= OP_typed_put_u8 && op <= OP_typed_put_f64)
++        if (op >= OP_typed_put_u8 && op <= OP_typed_put_multi)
+             bc_buf[pos] = op = OP_put_array_el;
++        if (op == OP_pic_method_loc0) { op=OP_get_loc0; bc_buf[pos]=op; }
++        if (op == OP_pic_method_arg0) { op=OP_get_arg0; bc_buf[pos]=op; }
+         if (op == OP_v6_get_loc0) { op = OP_get_loc0; bc_buf[pos] = op; }
+         if (op == OP_v6_get_arg0) { op = OP_get_arg0; bc_buf[pos] = op; }
+         if (op == OP_get_field_rdi || op == OP_get_field2_rdi || op == OP_put_field_shared) {
+@@ -39067,9 +39084,10 @@
+     pos = 0;
+     while (pos < bc_len) {
+         op = bc_buf[pos];
+-        if ((op >= OP_typed_get_u8 && op <= OP_typed_put_f64) ||
+-            op == OP_four_ctor || op == OP_get_field_rdi || op == OP_get_field2_rdi ||
+-            op == OP_v6_get_loc0 || op == OP_v6_get_arg0) {
++        if ((op >= OP_typed_get_u8 && op <= OP_typed_put_multi) ||
++            op == OP_put_field_shared || op == OP_four_ctor || op == OP_get_field_rdi || op == OP_get_field2_rdi ||
++            op == OP_v6_get_loc0 || op == OP_v6_get_arg0 ||
++            op == OP_pic_method_loc0 || op == OP_pic_method_arg0) {
+             b->byte_code_len = pos;
+             JS_ThrowSyntaxError(s->ctx, "runtime read IC opcode in serialized bytecode");
+             return -1;
+@@ -39372,7 +39390,7 @@
+         bc_read_trace(s, "}\n");
+     }
+     b->realm = JS_DupContext(ctx);
+-    if (rdi_prepare(ctx, b) < 0) goto fail;
++    if (b->func_kind != JS_FUNC_NORMAL && rdi_prepare(ctx, b) < 0) goto fail;
+     return obj;
+  fail:
+     JS_FreeValue(ctx, obj);
+--- a/read_ic_opcodes.inc
++++ b/read_ic_opcodes.inc
+@@ -14,16 +14,10 @@
+         if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {            \
+             p = JS_VALUE_GET_OBJ(obj);                                  \
+             if (p->class_id == JS_CLASS_OBJECT && !p->is_exotic) {        \
+-                if (keep && site->secondary_offset == RDI_PROTO_SENTINEL) {       \
+-                    if (site->shape == p->shape) {                                \
+-                        ProtoRead *entry = site->alt.proto_read;                  \
+-                        if (entry->epoch == ctx->rt->proto_epoch[site->atom & 63]) {\
+-                            JSObject *holder = entry->holder;                     \
+-                            REF_COUNT(W_REF_HIT);                                 \
+-                            val = JS_DupValue(ctx, holder->prop[site->prop_offset].u.value);\
+-                            goto name ## _done;                                   \
+-                        }                                                         \
+-                    }                                                             \
++                if (keep && site->secondary_offset == RDI_PROTO_SENTINEL) {     \
++                    if (proto_pic_try(ctx,site,p->shape,&val)) {                \
++                        goto name ## _done;                                     \
++                    }                                                           \
+                     offset = UINT32_MAX;                               \
+                 } else {                                               \
+                     offset = rdi_probe(site, p->shape RDI_DARG(d));      \
+@@ -33,7 +27,13 @@
+                     val = JS_DupValue(ctx, p->prop[offset].u.value);     \
+                     goto name ## _done;                                \
+                 }                                                       \
+-                if (!keep && site->alt.secondary_shape == p->shape) {             \
++                if (!keep && site->secondary_offset == RDI_OWN_PIC) {           \
++                    offset=own_pic_probe(site,p->shape);                        \
++                    if (offset != UINT32_MAX) {                                 \
++                        val=JS_DupValue(ctx,p->prop[offset].u.value);           \
++                        goto name ## _done;                                     \
++                    }                                                           \
++                } else if (!keep && site->alt.secondary_shape == p->shape) {    \
+                     offset = rdi_promote(site);                                   \
+                     val = JS_DupValue(ctx, p->prop[offset].u.value);              \
+                     goto name ## _done;                                           \
+--- a/read_ic_prepare.inc
++++ b/read_ic_prepare.inc
+@@ -21,7 +21,7 @@
+         return 0; /* optional optimization, retain ordinary image */
+     }
+     total = code_size + count * sizeof(ReadICSite) + four_extra_size(b);
+-    if (total > UINT32_MAX) {
++    if (total >= ST_OPERAND_TAG) {
+         return 0; /* optional optimization, retain ordinary image */
+     }
+     linked = js_mallocz_rt(ctx->rt, total);
+@@ -42,6 +42,10 @@
+             pos + 1 < b->byte_code_len && pc[1] == OP_get_field) {
+             *pc = (op == OP_get_loc0) ? OP_v6_get_loc0 : OP_v6_get_arg0;
+         }
++        if ((op == OP_get_loc0 || op == OP_get_arg0) &&
++            pos + 1 < b->byte_code_len && pc[1] == OP_get_field2) {
++            *pc = op == OP_get_loc0 ? OP_pic_method_loc0 : OP_pic_method_arg0;
++        }
+         if (op == OP_get_field || op == OP_get_field2) {
+             b->read_ic_sites[index].atom = get_u32(pc + 1);
+             *pc = (op == OP_get_field) ? OP_get_field_rdi : OP_get_field2_rdi;
+--- a/read_ic_runtime.inc
++++ b/read_ic_runtime.inc
+@@ -51,6 +51,8 @@
+         JS_FreeAtomRT(rt, s->atom);
+         if (s->secondary_offset == RDI_PROTO_SENTINEL)
+             proto_read_free(rt, s->alt.proto_read);
++        else if (s->secondary_offset == RDI_OWN_PIC)
++            own_pic_free(rt,s->alt.own_pic);
+         else
+             js_free_shape_null(rt, s->alt.secondary_shape);
+         js_free_shape_null(rt, s->shape);
+--- a/read_ic_types.h
++++ b/read_ic_types.h
+@@ -6,6 +6,7 @@
+     union {
+         JSShape *secondary_shape;
+         struct ProtoRead *proto_read;
++        struct OwnPIC *own_pic;
+     } alt;
+     uint16_t prop_offset, secondary_offset;
+     JSAtom atom;
+--- a/proto.inc
++++ b/proto.inc
+@@ -1,53 +1,120 @@
+-/* Only keep=1 inherited records allocate this entry. */
++/* Retain one inline primary and allocate up to three alternatives on demand. */
++typedef struct ProtoSlot {
++    JSShape *shape;
++    JSObject *holder;
++    uint16_t offset;
++} ProtoSlot;
++
+ typedef struct ProtoRead {
+     JSObject *holder;
+     uint32_t epoch;
++    uint8_t expanded, count, next;
++    ProtoSlot extra[];
+ } ProtoRead;
++
++static void proto_slot_drop(JSRuntime *rt, ProtoSlot p)
++{
++    js_free_shape_null(rt, p.shape);
++    JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_OBJECT, p.holder));
++}
+ 
+ static void proto_read_free(JSRuntime *rt, ProtoRead *entry)
+ {
+-    if (entry) {
+-        JSObject *holder = entry->holder;
+-        js_free_rt(rt, entry);
+-        JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_OBJECT, holder));
++    if (!entry)
++        return;
++    for (unsigned i=0; i<entry->count; ++i)
++        proto_slot_drop(rt, entry->extra[i]);
++    JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_OBJECT, entry->holder));
++    js_free_rt(rt, entry);
++}
++
++static void proto_read_mark(JSRuntime *rt, ProtoRead *entry, JS_MarkFunc *mark)
++{
++    mark(rt, &entry->holder->header);
++    for (unsigned i=0; i<entry->count; ++i) {
++        mark(rt, &entry->extra[i].holder->header);
++        mark(rt, &entry->extra[i].shape->header);
+     }
++}
++
++static no_inline BOOL proto_extra_try(JSContext *ctx, ProtoRead *entry, JSShape *shape, JSValue *result)
++{
++    for (unsigned i=0; i<entry->count; ++i) {
++        ProtoSlot *slot=&entry->extra[i];
++        if (slot->shape==shape) {
++            *result=JS_DupValue(ctx, slot->holder->prop[slot->offset].u.value);
++            PIC_COUNT(W_PIC_PROTO_HIT);
++            return TRUE;
++        }
++    }
++    return FALSE;
++}
++
++static force_inline BOOL proto_pic_try(JSContext *ctx, ReadICSite *site, JSShape *shape, JSValue *result)
++{
++    ProtoRead *entry=site->alt.proto_read;
++    if (entry->epoch != ctx->rt->proto_epoch[site->atom & 63])
++        return FALSE;
++    if (site->shape==shape) {
++        *result=JS_DupValue(ctx, entry->holder->prop[site->prop_offset].u.value);
++        REF_COUNT(W_REF_HIT);
++        return TRUE;
++    }
++    return entry->count && proto_extra_try(ctx,entry,shape,result);
+ }
+ 
+ static no_inline void v6_proto_update(JSContext *ctx, ReadICSite *site,
+                                      JSObject *receiver, JSObject *holder, uint32_t offset)
+ {
+-    JSRuntime *rt = ctx->rt;
+-    uint32_t epoch = rt->proto_epoch[site->atom & 63];
+-    if (!receiver->shape->is_hashed || epoch == UINT32_MAX ||
+-        receiver->class_id != JS_CLASS_OBJECT || receiver->is_exotic)
++    JSRuntime *rt=ctx->rt;
++    uint32_t epoch=rt->proto_epoch[site->atom & 63];
++    if (!receiver->shape->is_hashed || epoch==UINT32_MAX ||
++        receiver->class_id!=JS_CLASS_OBJECT || receiver->is_exotic)
+         return;
+     JSObject *p;
+-    for (p = receiver->shape->proto; p; p = p->shape->proto) {
+-        if (p->class_id != JS_CLASS_OBJECT || p->is_exotic || !p->is_prototype)
++    for (p=receiver->shape->proto; p; p=p->shape->proto) {
++        if (p->class_id!=JS_CLASS_OBJECT || p->is_exotic || !p->is_prototype)
+             return;
+-        if (p == holder)
++        if (p==holder)
+             break;
+     }
+-    if (p != holder)
++    if (p!=holder)
+         return;
+-    ProtoRead *entry = site->secondary_offset == RDI_PROTO_SENTINEL
+-                           ? site->alt.proto_read : NULL;
+-    JSObject *old_holder = entry ? entry->holder : NULL;
+-    if (!entry) {
+-        entry = js_malloc_rt(rt, sizeof(*entry));
+-        if (!entry)
+-            return;
++    ProtoRead *old=site->secondary_offset==RDI_PROTO_SENTINEL ? site->alt.proto_read : NULL;
++    if (old && old->epoch==epoch && site->shape!=receiver->shape) {
++        ProtoRead *entry=old;
++        if (!old->expanded) {
++            entry=js_malloc_rt(rt,sizeof(*entry)+3*sizeof(ProtoSlot));
++            if (!entry)
++                return;
++            *entry=*old;
++            entry->expanded=1;
++            site->alt.proto_read=entry;
++            /* The new allocation took over the primary holder reference. */
++            js_free_rt(rt,old);
++        }
++        BOOL full=entry->count==3;
++        unsigned index=full ? entry->next : entry->count++;
++        ProtoSlot victim=full ? entry->extra[index] : (ProtoSlot){0};
++        entry->next=(index+1)%3;
++        JS_DupValue(ctx,JS_MKPTR(JS_TAG_OBJECT,holder));
++        entry->extra[index]=(ProtoSlot){js_dup_shape(receiver->shape),holder,offset};
++        PIC_COUNT(W_PIC_PROTO_FILL);
++        if (victim.shape)
++            proto_slot_drop(rt,victim);
++        return;
+     }
+-    JS_DupValue(ctx, JS_MKPTR(JS_TAG_OBJECT, holder));
+-    JSShape *old_shape = site->shape;
+-    site->shape = js_dup_shape(receiver->shape);
+-    site->prop_offset = offset;
+-    entry->holder = holder;
+-    entry->epoch = epoch;
+-    site->alt.proto_read = entry;
+-    site->secondary_offset = RDI_PROTO_SENTINEL;
++    ProtoRead *entry=js_malloc_rt(rt,sizeof(*entry));
++    if (!entry)
++        return;
++    JS_DupValue(ctx,JS_MKPTR(JS_TAG_OBJECT,holder));
++    *entry=(ProtoRead){.holder=holder,.epoch=epoch};
++    JSShape *old_shape=site->shape;
++    site->shape=js_dup_shape(receiver->shape);
++    site->prop_offset=offset;
++    site->alt.proto_read=entry;
++    site->secondary_offset=RDI_PROTO_SENTINEL;
+     REF_COUNT(W_REF_FILL);
+-    js_free_shape_null(rt, old_shape);
+-    if (old_holder)
+-        JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_OBJECT, old_holder));
++    js_free_shape_null(rt,old_shape);
++    proto_read_free(rt,old);
+ }
+--- a/pointer.inc
++++ b/pointer.inc
+@@ -1,27 +1,94 @@
+-/* Called after both slots miss. Transfer the primary reference to the
+-   alternate slot. Only insertion/eviction adjusts ownership. */
+-static force_inline void rdi_update_own(JSContext *ctx, ReadICSite *site,
+-                                        JSShape *shape, uint32_t offset RDI_DPARAM)
++#define RDI_OWN_PIC UINT16_MAX-1
++#define RDI_OWN_MASK UINT16_C(8191)
++#define RDI_OWN_STRIKE UINT16_C(8192)
++#define OWN_SPILL_SLOTS 5
++
++typedef struct OwnSlot {
++    JSShape *shape;
++    uint16_t offset;
++} OwnSlot;
++
++typedef struct OwnPIC {
++    OwnSlot slots[OWN_SPILL_SLOTS];
++    unsigned next;
++} OwnPIC;
++
++static void own_pic_mark(JSRuntime *rt, OwnPIC *pic, JS_MarkFunc *mark)
+ {
++    for (unsigned i=0;i<OWN_SPILL_SLOTS;i++)
++        if (pic->slots[i].shape)
++            mark(rt,&pic->slots[i].shape->header);
++}
++
++static void own_pic_free(JSRuntime *rt, OwnPIC *pic)
++{
++    for (unsigned i=0;i<OWN_SPILL_SLOTS;i++)
++        js_free_shape_null(rt,pic->slots[i].shape);
++    js_free_rt(rt,pic);
++}
++
++static no_inline uint32_t own_pic_probe(ReadICSite *site, JSShape *shape)
++{
++    OwnPIC *pic=site->alt.own_pic;
++    for (unsigned i=0;i<OWN_SPILL_SLOTS;i++) {
++        if (pic->slots[i].shape==shape) {
++            PIC_COUNT(W_PIC_OWN_HIT);
++            return pic->slots[i].offset;
++        }
++    }
++    return UINT32_MAX;
++}
++
++static no_inline void rdi_update_own(JSContext *ctx, ReadICSite *site,
++                                    JSShape *shape, uint32_t offset RDI_DPARAM)
++{
++    if (offset>RDI_OWN_MASK)
++        return;
+     RDI_COUNT(updates);
+     REF_COUNT(W_REF_FILL);
+-    JSShape *victim = site->alt.secondary_shape;
++    if (site->secondary_offset==RDI_OWN_PIC) {
++        OwnPIC *pic=site->alt.own_pic;
++        unsigned i=pic->next;
++        JSShape *victim=pic->slots[i].shape;
++        pic->slots[i]=(OwnSlot){js_dup_shape(shape),offset};
++        pic->next=(i+1)%OWN_SPILL_SLOTS;
++        js_free_shape_null(ctx->rt,victim);
++        return;
++    }
++    unsigned strikes=site->secondary_offset/RDI_OWN_STRIKE;
++    if (site->alt.secondary_shape && ++strikes>=8) {
++        OwnPIC *pic=js_mallocz_rt(ctx->rt,sizeof(*pic));
++        if (pic) {
++            pic->slots[0]=(OwnSlot){site->alt.secondary_shape,site->secondary_offset&RDI_OWN_MASK};
++            pic->slots[1]=(OwnSlot){js_dup_shape(shape),offset};
++            pic->next=2;
++            site->alt.own_pic=pic;
++            site->secondary_offset=RDI_OWN_PIC;
++            PIC_COUNT(W_PIC_OWN_UPGRADE);
++            return;
++        }
++        strikes=0;
++    }
++    JSShape *victim=site->alt.secondary_shape;
+     js_dup_shape(shape);
+-    site->alt.secondary_shape = site->shape;
+-    site->secondary_offset = site->prop_offset;
+-    site->shape = shape;
+-    site->prop_offset = offset;
+-    js_free_shape_null(ctx->rt, victim);
++    site->alt.secondary_shape=site->shape;
++    /* 8190/8191 at strike 7 would collide with the two sentinels. */
++    if (site->prop_offset >= RDI_OWN_MASK-1 && strikes==7)
++        strikes=6;
++    site->secondary_offset=site->prop_offset+strikes*RDI_OWN_STRIKE;
++    site->shape=shape;
++    site->prop_offset=offset;
++    js_free_shape_null(ctx->rt,victim);
+ }
+ 
+ static force_inline uint16_t rdi_promote(ReadICSite *site)
+ {
+-    JSShape *old = site->shape;
+-    uint16_t offset = site->secondary_offset;
+-    site->shape = site->alt.secondary_shape;
+-    site->alt.secondary_shape = old;
+-    site->secondary_offset = site->prop_offset;
+-    site->prop_offset = offset;
++    JSShape *old=site->shape;
++    uint16_t offset=site->secondary_offset&RDI_OWN_MASK;
++    site->shape=site->alt.secondary_shape;
++    site->alt.secondary_shape=old;
++    site->secondary_offset=site->prop_offset;
++    site->prop_offset=offset;
+     REF_COUNT(W_REF_SIDE);
+     return offset;
+ }
+--- a/typed.inc
++++ b/typed.inc
+@@ -13,6 +13,8 @@
+     REF_COUNT(W_REF_DEOPT);
+ }
+ 
++static BOOL typed_supported(unsigned kind);
++
+ static no_inline void typed_train(JSFunctionBytecode *b, const uint8_t *pc,
+                                     JSValueConst obj, JSValueConst key, unsigned first)
+ {
+@@ -22,15 +24,12 @@
+     if (b->typed_disabled && (b->typed_disabled & typed_disabled_mask(b, pc)))
+         return;
+     JSObject *p = JS_VALUE_GET_OBJ(obj);
+-    unsigned kind;
+-    switch (p->class_id) {
+-    case JS_CLASS_UINT8_ARRAY: kind = 0; break;
+-    case JS_CLASS_INT32_ARRAY: kind = 1; break;
+-    case JS_CLASS_FLOAT64_ARRAY: kind = 2; break;
+-    default: return;
+-    }
++    if (!typed_supported(p->class_id))
++        return;
+     if ((uint32_t)JS_VALUE_GET_INT(key) >= (uint32_t)p->u.array.count)
+         return;
+-    b->byte_code_buf[pc - b->byte_code_buf - 1] = first + kind;
++    b->byte_code_buf[pc - b->byte_code_buf - 1] = first + (p->class_id != JS_CLASS_UINT8_ARRAY);
+     REF_COUNT(W_REF_FILL);
+ }
++
++#include "typed_extra.inc"
+--- /dev/null
++++ b/store_transition_types.h
+@@ -0,0 +1,13 @@
++#define ST_OPERAND_TAG (UINT32_C(1) << 31)
++typedef struct StoreSite {
++    JSShape *to, *from;
++    JSAtom atom;
++    uint32_t offset, epoch;
++    struct StoreSite *extra;
++} StoreSite;
++typedef struct StDiag StDiag;
++typedef struct StoreObservation {
++    StoreSite learned;
++    StoreSite *target;
++} StoreObservation;
++_Static_assert(sizeof(StoreSite) == 40, "store record size");
+--- /dev/null
++++ b/store_transition_runtime.inc
+@@ -0,0 +1,166 @@
++/* A write site owns either a transition (from and to) or an overwrite
++   (to only). The current value is always supplied by the stack. */
++static BOOL st_chain(JSShape *from, JSAtom atom)
++{
++    for (JSObject *p = from->proto; p; p = p->shape->proto) {
++        JSProperty *pr;
++        if (p->class_id != JS_CLASS_OBJECT || p->is_exotic || !p->is_prototype)
++            return FALSE;
++        JSShapeProperty *desc = find_own_property(&pr, p, atom);
++        if (desc)
++            return (desc->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) == JS_PROP_WRITABLE;
++    }
++    return TRUE;
++}
++
++static void st_capture(JSContext *ctx, StoreObservation *o, JSObject *p,
++                       JSShape *from, JSShape *to, JSAtom atom, int flags)
++{
++    if (!o || !o->target)
++        return;
++    XIC_COUNT(W_IC_CANDIDATE);
++    uint32_t epoch = ctx->rt->proto_epoch[atom & 63];
++    uint32_t numeric;
++    if (p->class_id != JS_CLASS_OBJECT || p->is_exotic || !p->extensible ||
++        p->is_prototype || epoch == UINT32_MAX ||
++        !from->is_hashed || !to->is_hashed ||
++        flags != JS_PROP_C_W_E || JS_AtomIsArrayIndex(ctx, &numeric, atom) ||
++        from->deleted_prop_count || to->deleted_prop_count || from->proto != to->proto ||
++        from->prop_size != to->prop_size || to->prop_count != from->prop_count + 1 ||
++        to->prop_count > from->prop_size)
++        return;
++    JSShapeProperty *a = get_shape_prop(from), *b = get_shape_prop(to);
++    for (int i = 0; i < from->prop_count; ++i) {
++        if (a[i].atom == atom || a[i].atom != b[i].atom || a[i].flags != b[i].flags)
++            return;
++    }
++    if (b[from->prop_count].atom != atom || b[from->prop_count].flags != JS_PROP_C_W_E ||
++        !st_chain(from, atom))
++        return;
++    o->learned = (StoreSite){js_dup_shape(to), js_dup_shape(from), atom, from->prop_count, epoch};
++}
++
++static force_inline BOOL st_try(JSContext *ctx, StoreSite *s, JSValueConst obj, JSValue val, StDiag *d)
++{
++    if (JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT)
++        return FALSE;
++    JSObject *p = JS_VALUE_GET_OBJ(obj);
++    JSShape *old = p->shape;
++    JSShape *to = s->to;
++    if (old == to && p->class_id == JS_CLASS_OBJECT && !p->is_exotic) {
++        set_value(ctx, &p->prop[s->offset].u.value, val);
++        XIC_COUNT(W_IC_OVERWRITE);
++        return TRUE;
++    }
++    if (old != s->from || !p->extensible || p->class_id != JS_CLASS_OBJECT ||
++        p->is_exotic || old->prop_size < to->prop_size)
++        return FALSE;
++    if (ctx->rt->proto_epoch[s->atom & 63] != s->epoch) {
++        XIC_COUNT(W_IC_INVALIDATE);
++        return FALSE;
++    }
++    proto_epoch_note(ctx->rt, p, s->atom);
++    p->shape = js_dup_shape(to);
++    p->prop[s->offset].u.value = val;
++    XIC_COUNT(W_IC_HIT);
++    js_free_shape(ctx->rt, old);
++    return TRUE;
++}
++
++static int js_set_property_observed(JSContext *ctx, JSValueConst obj, JSAtom prop,
++    JSValue val, JSValueConst this_obj, int flags, StoreObservation *observation);
++
++static void st_drop_entry(JSRuntime *rt, StoreSite entry)
++{
++    js_free_shape_null(rt,entry.to);
++    js_free_shape_null(rt,entry.from);
++}
++
++static StoreSite *st_replacement(JSRuntime *rt, StoreSite *site, JSShape *shape)
++{
++    if (!site->to || site->to==shape || site->from==shape)
++        return site;
++    if (!site->extra) {
++        site->extra=js_mallocz_rt(rt,sizeof(*site));
++        if (!site->extra)
++            return NULL;
++    }
++    return site->extra;
++}
++
++/* The one inlined path is an own overwrite in the primary slot. The
++ * alternate, transitions, learning, and releases run in this handler. */
++static no_inline int st_miss(JSContext *ctx, StoreSite *site, JSValueConst obj, JSValue val)
++{
++    if (site->extra && st_try(ctx,site->extra,obj,val,NULL)) {
++        PIC_COUNT(W_PIC_WRITE_ALT);
++        return TRUE;
++    }
++    if (st_try(ctx,site,obj,val,NULL))
++        return TRUE;
++    if (JS_VALUE_GET_TAG(obj)==JS_TAG_OBJECT) {
++        JSObject *p=JS_VALUE_GET_OBJ(obj);
++        JSProperty *pr;
++        JSShapeProperty *desc=find_own_property(&pr,p,site->atom);
++        if (desc && (desc->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH))==JS_PROP_WRITABLE) {
++            StoreSite old={0};
++            if (p->class_id==JS_CLASS_OBJECT && !p->is_exotic && p->shape->is_hashed) {
++                StoreSite *slot=st_replacement(ctx->rt,site,p->shape);
++                if (slot && !slot->from) {
++                    old=*slot;
++                    slot->to=js_dup_shape(p->shape);
++                    slot->atom=site->atom;
++                    slot->offset=pr-p->prop;
++                    XIC_COUNT(W_IC_OWN_FILL);
++                }
++            }
++            set_value(ctx,&pr->u.value,val);
++            st_drop_entry(ctx->rt,old);
++            return TRUE;
++        }
++    }
++    XIC_COUNT(W_IC_FALLBACK);
++    StoreObservation o={0};
++    o.target=site;
++    int ret=js_set_property_observed(ctx,obj,site->atom,val,obj,JS_PROP_THROW_STRICT,&o);
++    if (o.learned.to) {
++        StoreSite *slot=NULL;
++        if (ret>0 && o.learned.epoch==ctx->rt->proto_epoch[site->atom & 63])
++            slot=st_replacement(ctx->rt,site,o.learned.from);
++        if (slot) {
++            StoreSite old=*slot;
++            o.learned.extra=slot->extra;
++            *slot=o.learned;
++            XIC_COUNT(W_IC_FILL);
++            st_drop_entry(ctx->rt,old);
++        } else {
++            st_drop_entry(ctx->rt,o.learned);
++        }
++    }
++    return ret;
++}
++
++static void st_mark(JSRuntime *rt, StoreSite *site, JS_MarkFunc *mark)
++{
++    if (site->to) mark(rt,&site->to->header);
++    if (site->from) mark(rt,&site->from->header);
++    if (site->extra) {
++        StoreSite *s=site->extra;
++        if (s->to) mark(rt,&s->to->header);
++        if (s->from) mark(rt,&s->from->header);
++    }
++}
++
++static void st_free(JSRuntime *rt, JSFunctionBytecode *b)
++{
++    for (uint32_t i=0;i<b->store_count;i++) {
++        StoreSite *site=&b->store_sites[i];
++        if (site->extra) {
++            st_drop_entry(rt,*site->extra);
++            js_free_rt(rt,site->extra);
++        }
++        st_drop_entry(rt,*site);
++        JS_FreeAtomRT(rt,site->atom);
++    }
++    js_free_rt(rt,b->store_sites);
++}
+--- /dev/null
++++ b/store_transition_prepare.inc
+@@ -0,0 +1,43 @@
++/* Runs after the original read/four preparation, leaving shared writes alone.
++ * Same-length replacement keeps every branch/exception/debug entry valid. */
++static void st_prepare(JSContext *ctx, JSFunctionBytecode *b)
++{
++    /* Keep every body understood by the frozen whole-constructor parser in
++     * its original representation. The store IC supplements other bodies. */
++    FourRecipe recipe;
++    NumericRecipe numeric;
++    NestedRecipe nested;
++    if (plan_recipe(b, &recipe) || np_recipe(b, &numeric) || nest_recipe(b, &nested))
++        return;
++    uint32_t count = 0, index = 0;
++    for (int pos = 0, op; pos < b->byte_code_len; pos += short_opcode_info(op).size) {
++        op = b->byte_code_buf[pos]; if (op == OP_put_field) count++;
++    }
++    if (!count) return;
++    StoreSite *sites = js_mallocz_rt(ctx->rt, (size_t)count * sizeof(*sites));
++    if (!sites) return; /* optional, no pending exception */
++    if (!b->read_ic_sites) {
++        size_t size = ((size_t)b->byte_code_len + 7) & ~(size_t)7;
++        uint8_t *copy = js_mallocz_rt(ctx->rt, size);
++        if (!copy) { js_free_rt(ctx->rt, sites); return; }
++        memcpy(copy, b->byte_code_buf, b->byte_code_len);
++        b->byte_code_buf = copy;
++        b->read_ic_sites = (ReadICSite *)(copy + size); /* zero read records */
++    }
++    b->store_sites = sites; b->store_count = count;
++    for (int pos = 0, op; pos < b->byte_code_len; pos += short_opcode_info(op).size) {
++        uint8_t *pc = b->byte_code_buf + pos; op = *pc;
++        if (op == OP_put_field) {
++            /* Transfer this opcode's existing atom reference to its record. */
++            sites[index].atom = get_u32(pc + 1);
++            *pc = OP_put_field_shared; put_u32(pc + 1, ST_OPERAND_TAG | index++);
++        }
++    }
++    assert(index == count);
++}
++static int rdi_prepare(JSContext *ctx, JSFunctionBytecode *b)
++{
++    int ret = rdi_prepare_inner(ctx, b);
++    if (ret == 0) st_prepare(ctx, b);
++    return ret;
++}
+--- /dev/null
++++ b/typed_extra.inc
+@@ -0,0 +1,101 @@
++/* Type polymorphism stays in the shared indexed handler. */
++#define TYPED_CASES(T)                                                        \
++    T(INT8, int8_ptr, JS_NewInt32) T(UINT8, uint8_ptr, JS_NewInt32)             \
++    T(INT16, int16_ptr, JS_NewInt32) T(UINT16, uint16_ptr, JS_NewInt32)         \
++    T(INT32, int32_ptr, JS_NewInt32) T(UINT32, uint32_ptr, JS_NewUint32)        \
++    T(FLOAT32, float_ptr, __JS_NewFloat64) T(FLOAT64, double_ptr, __JS_NewFloat64)
++
++static BOOL typed_supported(unsigned kind)
++{
++    switch (kind) {
++#define T(kind, member, box) case JS_CLASS_##kind##_ARRAY:
++    TYPED_CASES(T)
++#undef T
++        return TRUE;
++    default:
++        return FALSE;
++    }
++}
++
++/* A mismatch at a Uint8 site can upgrade to the shared handler on a
++ * supported receiver. Mixed ordinary arrays still use the old deopt. */
++static no_inline void typed_miss(JSFunctionBytecode *b, const uint8_t *pc,
++                                JSValueConst obj, unsigned generic, unsigned fallback)
++{
++    if (JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT && typed_supported(JS_VALUE_GET_OBJ(obj)->class_id)) {
++        b->byte_code_buf[pc - b->byte_code_buf - 1] = generic;
++        return;
++    }
++    typed_deopt(b, pc, fallback);
++}
++
++static no_inline int typed_get_extra(JSContext *ctx, JSValueConst obj, JSValueConst key, JSValue *out)
++{
++    if (JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT)
++        return -1;
++    JSObject *p = JS_VALUE_GET_OBJ(obj);
++    if (JS_VALUE_GET_TAG(key) != JS_TAG_INT)
++        return 0;
++    uint32_t i = JS_VALUE_GET_INT(key);
++    if (!typed_supported(p->class_id))
++        return -1;
++    if (i >= (uint32_t)p->u.array.count)
++        return 0;
++    switch (p->class_id) {
++#define T(kind, member, box) case JS_CLASS_##kind##_ARRAY: *out = box(ctx, p->u.array.u.member[i]); break;
++    TYPED_CASES(T)
++#undef T
++    default:
++        return -1;
++    }
++    if (p->class_id != JS_CLASS_UINT8_ARRAY && p->class_id != JS_CLASS_INT32_ARRAY &&
++        p->class_id != JS_CLASS_FLOAT64_ARRAY)
++        PIC_COUNT(W_PIC_TYPED_GET);
++    return 1;
++}
++
++static no_inline int typed_put_extra(JSValueConst obj, JSValueConst key, JSValueConst val)
++{
++    if (JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT)
++        return -1;
++    JSObject *p = JS_VALUE_GET_OBJ(obj);
++    unsigned kind = p->class_id;
++    if (!typed_supported(kind))
++        return -1;
++    if (JS_VALUE_GET_TAG(key) != JS_TAG_INT)
++        return 0;
++    uint32_t i = JS_VALUE_GET_INT(key);
++    if (i >= (uint32_t)p->u.array.count)
++        return 0;
++    if (kind == JS_CLASS_FLOAT32_ARRAY || kind == JS_CLASS_FLOAT64_ARRAY) {
++        double x;
++        if (JS_VALUE_GET_TAG(val) == JS_TAG_INT)
++            x = JS_VALUE_GET_INT(val);
++        else if (JS_VALUE_GET_NORM_TAG(val) == JS_TAG_FLOAT64)
++            x = JS_VALUE_GET_FLOAT64(val);
++        else
++            return 0;
++        if (kind == JS_CLASS_FLOAT32_ARRAY)
++            p->u.array.u.float_ptr[i] = x;
++        else
++            p->u.array.u.double_ptr[i] = x;
++    } else {
++        if (JS_VALUE_GET_TAG(val) != JS_TAG_INT)
++            return 0;
++        uint32_t x = JS_VALUE_GET_INT(val);
++        switch (kind) {
++        case JS_CLASS_INT8_ARRAY:
++        case JS_CLASS_UINT8_ARRAY: p->u.array.u.uint8_ptr[i] = x; break;
++        case JS_CLASS_INT16_ARRAY:
++        case JS_CLASS_UINT16_ARRAY: p->u.array.u.uint16_ptr[i] = x; break;
++        case JS_CLASS_INT32_ARRAY:
++        case JS_CLASS_UINT32_ARRAY: p->u.array.u.uint32_ptr[i] = x; break;
++        default: return -1;
++        }
++    }
++    if (kind != JS_CLASS_UINT8_ARRAY && kind != JS_CLASS_INT32_ARRAY &&
++        kind != JS_CLASS_FLOAT64_ARRAY)
++        PIC_COUNT(W_PIC_TYPED_PUT);
++    return 1;
++}
++#undef TYPED_CASES

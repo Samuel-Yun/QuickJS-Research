@@ -1,0 +1,29 @@
+{
+  "command": [
+    "gcc",
+    "-O0",
+    "-g",
+    "-fwrapv",
+    "-D_GNU_SOURCE",
+    "-DHAVE_CLOSEFROM",
+    "-DCONFIG_VERSION=\"2026-06-04\"",
+    "-fsanitize=address,undefined",
+    "-fno-omit-frame-pointer",
+    "-no-pie",
+    "-I",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt04/TYPED_EVAL_LAZY_v4/builds/work/sanitize",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt04/lifecycle.c",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt04/TYPED_EVAL_LAZY_v4/builds/work/sanitize/.obj/asan/ubsan/dtoa.o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt04/TYPED_EVAL_LAZY_v4/builds/work/sanitize/.obj/asan/ubsan/libregexp.o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt04/TYPED_EVAL_LAZY_v4/builds/work/sanitize/.obj/asan/ubsan/libunicode.o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt04/TYPED_EVAL_LAZY_v4/builds/work/sanitize/.obj/asan/ubsan/cutils.o",
+    "-lm",
+    "-lpthread",
+    "-ldl",
+    "-o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt04/TYPED_EVAL_LAZY_v4/validation/lifecycle"
+  ],
+  "stderr": "In file included from /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt04/../attempt03/lifecycle.c:2,\n                 from /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt04/lifecycle.c:1:\n/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt04/TYPED_EVAL_LAZY_v4/builds/work/sanitize/quickjs.c: In function 'js_default_module_normalize_name':\n/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt04/TYPED_EVAL_LAZY_v4/builds/work/sanitize/quickjs.c:30361:7: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]\n30361 |     p = strrchr(base_name, '/');\n      |       ^\nIn file included from /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt04/TYPED_EVAL_LAZY_v4/builds/work/sanitize/four_runtime.inc:171,\n                 from /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt04/TYPED_EVAL_LAZY_v4/builds/work/sanitize/quickjs.c:6252:\n/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt04/TYPED_EVAL_LAZY_v4/builds/work/sanitize/ctor_extended.inc: In function 'ctor_ext_try':\n/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/stubcache_eval_lazy_20261202/attempt04/TYPED_EVAL_LAZY_v4/builds/work/sanitize/ctor_extended.inc:202:13: warning: ignoring return value of 'js_poll_interrupts' declared with attribute 'warn_unused_result' [-Wunused-result]\n  202 |             js_poll_interrupts(ctx);\n      |             ^~~~~~~~~~~~~~~~~~~~~~~\n",
+  "stdout": "",
+  "exit_code": 0
+}

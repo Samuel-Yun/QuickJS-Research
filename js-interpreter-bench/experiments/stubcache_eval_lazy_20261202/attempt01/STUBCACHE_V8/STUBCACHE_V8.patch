@@ -1,0 +1,385 @@
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -318,6 +318,8 @@
+ 
+ /* end JS Malloc */
+ 
++typedef struct StubCache StubCache;
++
+ struct JSRuntime {
+     JSMallocContext malloc_ctx;
+     const char *rt_info;
+@@ -394,9 +396,14 @@
+     uint8_t transition_edges_disabled;
+     uint32_t proto_epoch[64];
+     uint32_t proto_epoch_all;
++    StubCache *stub_cache;
+ };
+ 
+ static void ex_edge_clear(JSRuntime *rt);
++static void stub_cache_init(JSRuntime *rt);
++static void stub_cache_free(JSRuntime *rt);
++static no_inline void stub_cache_invalidate(JSRuntime *rt, JSShape *shape);
++static no_inline void stub_cache_retire_atom(JSRuntime *rt, JSAtom atom);
+ 
+ struct JSClass {
+     uint32_t class_id; /* 0 means free entry */
+@@ -1000,6 +1007,7 @@
+     /* true if the shape is inserted in the shape hash table. If not,
+        JSShape.hash is not valid */
+     uint8_t is_hashed;
++    uint16_t stub_cache_head;
+     uint32_t hash; /* current hash value */
+     uint32_t prop_hash_mask; /* >= 2 */
+     int prop_size; /* allocated properties */
+@@ -2155,6 +2163,7 @@
+     JS_UpdateStackTop(rt);
+ 
+     rt->current_exception = JS_UNINITIALIZED;
++    stub_cache_init(rt);
+ 
+     return rt;
+  fail:
+@@ -2446,6 +2455,7 @@
+     struct list_head *el, *el1;
+     int i;
+ 
++    stub_cache_free(rt);
+     ex_edge_clear(rt);
+     JS_FreeValueRT(rt, rt->current_exception);
+ 
+@@ -3442,6 +3452,8 @@
+             }
+         }
+     }
++    if (rt->stub_cache)
++        stub_cache_retire_atom(rt, i);
+     /* insert in free atom list */
+     rt->atom_array[i] = atom_set_free(rt->atom_free_index);
+     rt->atom_free_index = i;
+@@ -5239,6 +5251,8 @@
+ 
+ static void js_shape_hash_unlink(JSRuntime *rt, JSShape *sh)
+ {
++    if (unlikely(sh->stub_cache_head))
++        stub_cache_invalidate(rt, sh);
+     uint32_t h;
+     JSShape **psh;
+ 
+@@ -5274,6 +5288,7 @@
+     sh->prop_size = prop_size;
+     sh->prop_count = 0;
+     sh->deleted_prop_count = 0;
++    sh->stub_cache_head = 0;
+     sh->is_hashed = FALSE;
+     return sh;
+ }
+@@ -5325,6 +5340,7 @@
+            size - sizeof(JSGCObjectHeader));
+     js_rc(sh)->ref_count = 1;
+     add_gc_object(ctx->rt, &sh->header, JS_GC_OBJ_TYPE_SHAPE);
++    sh->stub_cache_head = 0;
+     sh->is_hashed = FALSE;
+     if (sh->proto) {
+         JS_DupValue(ctx, JS_MKPTR(JS_TAG_OBJECT, sh->proto));
+@@ -5347,6 +5363,8 @@
+     JSShapeProperty *pr;
+ 
+     assert(js_rc(sh)->ref_count == 0);
++    if (unlikely(!sh->is_hashed && sh->stub_cache_head))
++        stub_cache_invalidate(rt, sh);
+     if (sh->is_hashed)
+         js_shape_hash_unlink(rt, sh);
+     if (sh->proto != NULL) {
+@@ -5436,6 +5454,8 @@
+     sh = js_malloc(ctx, get_shape_size(new_hash_size, new_size));
+     if (!sh)
+         return -1;
++    if (unlikely(old_sh->stub_cache_head))
++        stub_cache_invalidate(ctx->rt, old_sh);
+     remove_gc_object(&old_sh->header);
+ 
+     js_rc(sh)->ref_count = 1;
+@@ -5443,6 +5463,7 @@
+ 
+     memcpy(&sh->header + 1, &old_sh->header + 1,
+            sizeof(JSShape) - sizeof(JSGCObjectHeader));
++    sh->stub_cache_head = 0;
+     
+     if (new_hash_size != (sh->prop_hash_mask + 1)) {
+         /* resize the hash table and the properties */
+@@ -5502,6 +5523,8 @@
+     sh = js_malloc(ctx, get_shape_size(new_hash_size, new_size));
+     if (!sh)
+         return -1;
++    if (unlikely(old_sh->stub_cache_head))
++        stub_cache_invalidate(ctx->rt, old_sh);
+     remove_gc_object(&old_sh->header);
+ 
+     js_rc(sh)->ref_count = 1;
+@@ -5509,6 +5532,7 @@
+ 
+     memcpy(&sh->header + 1, &old_sh->header + 1,
+            sizeof(JSShape) - sizeof(JSGCObjectHeader));
++    sh->stub_cache_head = 0;
+ 
+     memset(sh->hash_table, 0, sizeof(sh->hash_table[0]) * new_hash_size);
+     sh->prop_hash_mask = new_hash_mask;
+@@ -6246,6 +6270,7 @@
+ #define XIC_COUNT(i) ((void)0)
+ #define PIC_COUNT(k) ((void)0)
+ #include "read_ic_runtime.inc"
++#include "stub_cache.inc"
+ #include "four_diag.inc"
+ #define NEST_COUNT(k) ((void)0)
+ #include "four_runtime.inc"
+@@ -7291,6 +7316,10 @@
+     /* hashed shapes */
+     s->memory_used_count++; /* rt->shape_hash */
+     s->memory_used_size += sizeof(rt->shape_hash[0]) * rt->shape_hash_size;
++    if (rt->stub_cache) {
++        s->memory_used_size += sizeof(*rt->stub_cache);
++        s->memory_used_count++;
++    }
+     for(i = 0; i < rt->shape_hash_size; i++) {
+         JSShape *sh;
+         for(sh = rt->shape_hash[i]; sh != NULL; sh = sh->shape_hash_next) {
+@@ -17326,6 +17355,9 @@
+                 (prs->flags & JS_PROP_CONFIGURABLE)) {
+                 /* update the property flags if possible when
+                    declaring a global function */
++                if (unlikely(p->shape->stub_cache_head))
++                    stub_cache_invalidate(ctx->rt, p->shape);
++                proto_epoch_note(ctx->rt, p, cv->var_name);
+                 if ((prs->flags & JS_PROP_TMASK) == JS_PROP_GETSET) {
+                     free_property(ctx->rt, pr, prs->flags);
+                     prs->flags = flags | JS_PROP_VARREF;
+--- a/read_ic_opcodes.inc
++++ b/read_ic_opcodes.inc
+@@ -45,6 +45,9 @@
+         atom = site->atom;                                              \
+         if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {            \
+             p = origin = JS_VALUE_GET_OBJ(obj);                         \
++            if (stub_cache_probe(ctx, p, atom, &val))                           \
++                goto name ## _done;                                             \
++            PIC_COUNT(W_STUB_NORMAL);                                           \
+             for (;;) {                                                  \
+                 prs = find_own_property(&pr, p, atom);                   \
+                 if (prs) {                                              \
+@@ -53,6 +56,7 @@
+                         goto name ## _slow;                            \
+                     }                                                   \
+                     val = JS_DupValue(ctx, pr->u.value);                \
++                    stub_cache_insert(ctx, origin, atom, p, pr - p->prop);      \
+                     if (p != origin) {                                 \
+                         RDI_REASON(inherited);                         \
+                         if (keep && pr - p->prop < RDI_PROTO_SENTINEL)        \
+@@ -78,7 +82,12 @@
+                     goto name ## _slow;                                \
+                 }                                                       \
+                 p = p->shape->proto;                                    \
+-                if (!p) { RDI_REASON(missing); val = JS_UNDEFINED; break; } \
++                if (!p) {                                                       \
++                    RDI_REASON(missing);                                        \
++                    stub_cache_insert(ctx, origin, atom, NULL, 0);              \
++                    val = JS_UNDEFINED;                                         \
++                    break;                                                      \
++                }                                                               \
+             }                                                           \
+         } else {                                                        \
+             RDI_REASON(primitive);                                     \
+--- /dev/null
++++ b/stub_cache.inc
+@@ -0,0 +1,192 @@
++/* Shared, weak second-level read cache. The generated bytecode is unchanged. */
++enum {
++    STUB_CACHE_SIZE = 2048,
++    STUB_ATOM_BUCKETS = 256,
++    STUB_ATOM_MAX = (1 << 14) - 1,
++};
++
++typedef enum StubCacheKind {
++    STUB_EMPTY, STUB_OWN, STUB_PROTO, STUB_MISSING,
++} StubCacheKind;
++
++typedef struct StubCacheEntry {
++    JSShape *shape;
++    JSAtom atom;
++    uint32_t epoch;
++    JSObject *holder;
++    uint16_t offset;
++    uint16_t prev, next; /* reverse shape links, bucket + 1 */
++    uint16_t kind : 2;
++    uint16_t atom_epoch : 14;
++} StubCacheEntry;
++
++struct StubCache {
++    StubCacheEntry entries[STUB_CACHE_SIZE];
++    /* Recycled name IDs can otherwise alias an old missing-property entry.
++       Zero is unused. Saturation permanently rejects this bucket. */
++    uint16_t atom_epochs[STUB_ATOM_BUCKETS];
++};
++
++_Static_assert(sizeof(StubCacheEntry) == 32, "entry and reverse links");
++_Static_assert(sizeof(StubCache) == 66048, "fixed cache allocation");
++_Static_assert(sizeof(JSShape) == 56 && offsetof(JSShape, stub_cache_head) == 18 &&
++               offsetof(JSShape, hash_table) == 56, "reverse head fits shape padding");
++_Static_assert(sizeof(ReadICSite) == 24 && sizeof(ProtoRead) == 16,
++               "the site cache layouts are unchanged");
++
++static force_inline uint16_t stub_cache_index(JSShape *shape, JSAtom atom)
++{
++    return ((((uintptr_t)shape >> 6) ^ (uint32_t)atom) & (STUB_CACHE_SIZE - 1)) + 1;
++}
++
++static void stub_cache_init(JSRuntime *rt)
++{
++    rt->stub_cache = js_mallocz_rt(rt, sizeof(*rt->stub_cache));
++}
++
++static void stub_cache_free(JSRuntime *rt)
++{
++    StubCache *cache = rt->stub_cache;
++    if (!cache)
++        return;
++    rt->stub_cache = NULL;
++    for (unsigned i = 0; i < STUB_CACHE_SIZE; i++) {
++        if (cache->entries[i].shape)
++            cache->entries[i].shape->stub_cache_head = 0;
++    }
++    js_free_rt(rt, cache);
++}
++
++static force_inline void stub_cache_unlink(StubCache *cache, uint16_t index)
++{
++    StubCacheEntry *entry = &cache->entries[index - 1];
++    if (entry->prev)
++        cache->entries[entry->prev - 1].next = entry->next;
++    else
++        entry->shape->stub_cache_head = entry->next;
++    if (entry->next)
++        cache->entries[entry->next - 1].prev = entry->prev;
++    entry->shape = NULL;
++    entry->holder = NULL;
++    entry->kind = STUB_EMPTY;
++}
++
++static no_inline void stub_cache_invalidate(JSRuntime *rt, JSShape *shape)
++{
++    StubCache *cache = rt->stub_cache;
++    assert(cache && shape->stub_cache_head);
++    while (shape->stub_cache_head) {
++        stub_cache_unlink(cache, shape->stub_cache_head);
++        PIC_COUNT(W_STUB_SHAPE_REMOVED);
++    }
++}
++
++static no_inline void stub_cache_retire_atom(JSRuntime *rt, JSAtom atom)
++{
++    uint16_t *stamp = &rt->stub_cache->atom_epochs[atom & (STUB_ATOM_BUCKETS - 1)];
++    if (*stamp && *stamp < STUB_ATOM_MAX) {
++        ++*stamp;
++        PIC_COUNT(W_STUB_ATOM_RETIRED);
++    }
++}
++
++static no_inline int stub_cache_probe(JSContext *ctx, JSObject *p, JSAtom atom,
++                                     JSValue *out)
++{
++    JSRuntime *rt = ctx->rt;
++    StubCache *cache = rt->stub_cache;
++    if (!cache || rt->gc_phase != JS_GC_PHASE_NONE ||
++        p->class_id != JS_CLASS_OBJECT || p->is_exotic || !p->shape->is_hashed)
++        return FALSE;
++    PIC_COUNT(W_STUB_PROBE);
++    StubCacheEntry *entry = &cache->entries[stub_cache_index(p->shape, atom) - 1];
++    if (entry->shape != p->shape || entry->atom != atom)
++        return FALSE;
++    if (entry->kind == STUB_OWN) {
++        *out = JS_DupValue(ctx, p->prop[entry->offset].u.value);
++        PIC_COUNT(W_STUB_OWN);
++        return TRUE;
++    }
++    uint32_t epoch = rt->proto_epoch[atom & 63];
++    uint16_t stamp = __JS_AtomIsConst(atom) ? 0 :
++                     cache->atom_epochs[atom & (STUB_ATOM_BUCKETS - 1)];
++    if (epoch == UINT32_MAX || entry->epoch != epoch ||
++        stamp == STUB_ATOM_MAX || entry->atom_epoch != stamp) {
++        PIC_COUNT(W_STUB_STALE);
++        return FALSE;
++    }
++    if (entry->kind == STUB_PROTO) {
++        *out = JS_DupValue(ctx, entry->holder->prop[entry->offset].u.value);
++        PIC_COUNT(W_STUB_PROTO);
++        return TRUE;
++    }
++    assert(entry->kind == STUB_MISSING);
++    *out = JS_UNDEFINED;
++    PIC_COUNT(W_STUB_MISSING);
++    return TRUE;
++}
++
++/* The caller already resolved this lookup. Publish before the site updater
++   releases references, and do not read descriptors after an updater. */
++static no_inline void stub_cache_insert(JSContext *ctx, JSObject *origin,
++                                       JSAtom atom, JSObject *holder, uint32_t offset)
++{
++    JSRuntime *rt = ctx->rt;
++    StubCache *cache = rt->stub_cache;
++    JSShape *shape = origin->shape;
++    if (!cache || rt->gc_phase != JS_GC_PHASE_NONE ||
++        origin->class_id != JS_CLASS_OBJECT || origin->is_exotic ||
++        !shape->is_hashed || offset > UINT16_MAX)
++        return;
++
++    StubCacheKind kind = STUB_OWN;
++    uint32_t epoch = 0;
++    uint16_t stamp = 0;
++    if (holder == origin) {
++        holder = NULL;
++        PIC_COUNT(W_STUB_FILL_OWN);
++    } else {
++        epoch = rt->proto_epoch[atom & 63];
++        if (epoch == UINT32_MAX)
++            return;
++        BOOL saw_holder = holder == NULL;
++        for (JSObject *p = shape->proto; p; p = p->shape->proto) {
++            if (p->class_id != JS_CLASS_OBJECT || p->is_exotic || !p->is_prototype)
++                return;
++            if (p == holder)
++                saw_holder = TRUE;
++        }
++        if (!saw_holder)
++            return;
++        if (!__JS_AtomIsConst(atom)) {
++            uint16_t *slot = &cache->atom_epochs[atom & (STUB_ATOM_BUCKETS - 1)];
++            if (*slot == STUB_ATOM_MAX)
++                return;
++            if (!*slot)
++                *slot = 1;
++            stamp = *slot;
++        }
++        if (holder) {
++            kind = STUB_PROTO;
++            PIC_COUNT(W_STUB_FILL_PROTO);
++        } else {
++            kind = STUB_MISSING;
++            PIC_COUNT(W_STUB_FILL_MISSING);
++        }
++    }
++
++    uint16_t index = stub_cache_index(shape, atom);
++    StubCacheEntry *entry = &cache->entries[index - 1];
++    if (entry->shape) {
++        if (entry->shape != shape || entry->atom != atom)
++            PIC_COUNT(W_STUB_COLLISION);
++        stub_cache_unlink(cache, index);
++    }
++    *entry = (StubCacheEntry){
++        .shape = shape, .atom = atom, .epoch = epoch, .holder = holder,
++        .offset = offset, .next = shape->stub_cache_head, .kind = kind, .atom_epoch = stamp,
++    };
++    if (entry->next)
++        cache->entries[entry->next - 1].prev = index;
++    shape->stub_cache_head = index;
++}

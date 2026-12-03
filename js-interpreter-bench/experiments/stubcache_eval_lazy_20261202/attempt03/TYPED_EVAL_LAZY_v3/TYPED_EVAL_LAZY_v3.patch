@@ -1,0 +1,39 @@
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -19642,9 +19642,11 @@
+                     name ## _slow_path:                                       \
+                     if (!keep && opcode == OP_get_array_el &&                 \
+                         JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT &&             \
+-                        JS_VALUE_GET_OBJ(obj)->class_id != JS_CLASS_ARRAY &&    \
+-                        typed_get_extra(ctx, b, pc, obj, prop, &val))           \
+-                        goto name ## _value;                                    \
++                        JS_VALUE_GET_OBJ(obj)->class_id != JS_CLASS_ARRAY) {    \
++                        val = typed_get_extra(ctx, b, pc, obj, prop);           \
++                        if (!JS_IsUninitialized(val))                           \
++                            goto name ## _value;                                \
++                    }                                                           \
+                     sf->cur_pc = pc;                                    \
+                     val = JS_GetPropertyValue(ctx, obj, prop);          \
+                     if (unlikely(JS_IsException(val))) {                \
+--- a/typed.inc
++++ b/typed.inc
+@@ -80,11 +80,15 @@
+     return TRUE;
+ }
+ 
+-static no_inline BOOL typed_get_extra(JSContext *ctx, JSFunctionBytecode *b,
+-                                      const uint8_t *pc, JSValueConst obj,
+-                                      JSValueConst key, JSValue *out)
++static no_inline JSValue typed_get_extra(JSContext *ctx, JSFunctionBytecode *b,
++                                         const uint8_t *pc, JSValueConst obj,
++                                         JSValueConst key)
+ {
+-    return typed_extra_access(ctx,b,pc,obj,key,JS_UNDEFINED,out,OP_typed_get_u8,FALSE);
++    JSValue result;
++    if (typed_extra_access(ctx, b, pc, obj, key, JS_UNDEFINED, &result,
++                           OP_typed_get_u8, FALSE))
++        return result;
++    return JS_UNINITIALIZED;
+ }
+ 
+ static no_inline BOOL typed_put_extra(JSFunctionBytecode *b, const uint8_t *pc,
