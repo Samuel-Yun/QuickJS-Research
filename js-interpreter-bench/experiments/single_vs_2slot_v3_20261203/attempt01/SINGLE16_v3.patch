@@ -1,0 +1,311 @@
+diff -ruN /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_2SLOT_v3/pointer.inc /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_SINGLE16_v3/pointer.inc
+--- /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_2SLOT_v3/pointer.inc	2026-12-03 12:29:34.908723081 +0800
++++ /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_SINGLE16_v3/pointer.inc	2026-12-03 15:32:37.954293990 +0800
+@@ -1,27 +1,13 @@
+-/* Called after both slots miss. Transfer the primary reference to the
+-   alternate slot. Only insertion/eviction adjusts ownership. */
++/* Single-slot own-property update (keep=0 never holds a ProtoRead). */
+ static force_inline void rdi_update_own(JSContext *ctx, ReadICSite *site,
+                                         JSShape *shape, uint32_t offset RDI_DPARAM)
+ {
+     RDI_COUNT(updates);
+     REF_COUNT(W_REF_FILL);
+-    JSShape *victim = site->alt.secondary_shape;
++    JSShape *old = (JSShape *)site->target;
++    assert(((uintptr_t)shape & RDI_PROTO_TAG) == 0);
+     js_dup_shape(shape);
+-    site->alt.secondary_shape = site->shape;
+-    site->secondary_offset = site->prop_offset;
+-    site->shape = shape;
++    site->target = (uintptr_t)shape;
+     site->prop_offset = offset;
+-    js_free_shape_null(ctx->rt, victim);
+-}
+-
+-static force_inline uint16_t rdi_promote(ReadICSite *site)
+-{
+-    JSShape *old = site->shape;
+-    uint16_t offset = site->secondary_offset;
+-    site->shape = site->alt.secondary_shape;
+-    site->alt.secondary_shape = old;
+-    site->secondary_offset = site->prop_offset;
+-    site->prop_offset = offset;
+-    REF_COUNT(W_REF_SIDE);
+-    return offset;
++    js_free_shape_null(ctx->rt, old);
+ }
+diff -ruN /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_2SLOT_v3/proto.inc /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_SINGLE16_v3/proto.inc
+--- /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_2SLOT_v3/proto.inc	2026-12-03 12:29:34.908694624 +0800
++++ /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_SINGLE16_v3/proto.inc	2026-12-03 15:32:37.954273436 +0800
+@@ -1,5 +1,6 @@
+ /* Only keep=1 inherited records allocate this entry. */
+ typedef struct ProtoRead {
++    JSShape *shape;
+     JSObject *holder;
+     uint32_t epoch;
+ } ProtoRead;
+@@ -7,8 +8,10 @@
+ static void proto_read_free(JSRuntime *rt, ProtoRead *entry)
+ {
+     if (entry) {
++        JSShape *shape = entry->shape;
+         JSObject *holder = entry->holder;
+         js_free_rt(rt, entry);
++        js_free_shape_null(rt, shape);
+         JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_OBJECT, holder));
+     }
+ }
+@@ -30,22 +33,23 @@
+     }
+     if (p != holder)
+         return;
+-    ProtoRead *entry = site->secondary_offset == RDI_PROTO_SENTINEL
+-                           ? site->alt.proto_read : NULL;
++    uintptr_t old_slot = site->target;
++    ProtoRead *entry = (old_slot & RDI_PROTO_TAG)
++                           ? (ProtoRead *)(old_slot & ~RDI_PROTO_TAG) : NULL;
++    JSShape *old_shape = entry ? entry->shape : (JSShape *)old_slot;
+     JSObject *old_holder = entry ? entry->holder : NULL;
+     if (!entry) {
+         entry = js_malloc_rt(rt, sizeof(*entry));
+         if (!entry)
+             return;
+     }
++    assert(((uintptr_t)entry & RDI_PROTO_TAG) == 0);
+     JS_DupValue(ctx, JS_MKPTR(JS_TAG_OBJECT, holder));
+-    JSShape *old_shape = site->shape;
+-    site->shape = js_dup_shape(receiver->shape);
+-    site->prop_offset = offset;
++    entry->shape = js_dup_shape(receiver->shape);
+     entry->holder = holder;
+     entry->epoch = epoch;
+-    site->alt.proto_read = entry;
+-    site->secondary_offset = RDI_PROTO_SENTINEL;
++    site->target = (uintptr_t)entry | RDI_PROTO_TAG;
++    site->prop_offset = offset;
+     REF_COUNT(W_REF_FILL);
+     js_free_shape_null(rt, old_shape);
+     if (old_holder)
+diff -ruN /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_2SLOT_v3/quickjs.c /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_SINGLE16_v3/quickjs.c
+--- /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_2SLOT_v3/quickjs.c	2026-12-03 12:29:34.907899160 +0800
++++ /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_SINGLE16_v3/quickjs.c	2026-12-03 15:32:37.961083875 +0800
+@@ -6715,12 +6715,14 @@
+             }
+             for (uint32_t ri = 0; ri < b->read_ic_count; ri++) {
+                 ReadICSite *s = &b->read_ic_sites[ri];
+-                if (s->shape)
+-                    mark_func(rt, &s->shape->header);
+-                if (s->secondary_offset == RDI_PROTO_SENTINEL)
+-                    mark_func(rt, &s->alt.proto_read->holder->header);
+-                else if (s->alt.secondary_shape)
+-                    mark_func(rt, &s->alt.secondary_shape->header);
++                uintptr_t target = s->target;
++                if (target & RDI_PROTO_TAG) {
++                    ProtoRead *pr = (ProtoRead *)(target & ~RDI_PROTO_TAG);
++                    mark_func(rt, &pr->shape->header);
++                    mark_func(rt, &pr->holder->header);
++                } else if (target) {
++                    mark_func(rt, &((JSShape *)target)->header);
++                }
+             }
+             for (uint32_t fi = 0; fi < b->four_count; fi++)
+                 ctor_mark_site(rt, &b->four_sites[fi], mark_func);
+@@ -17910,7 +17912,7 @@
+         JSObject *object = JS_VALUE_GET_OBJ(receiver);                  \
+         ReadICSite *site = (ReadICSite *)(pc + 1 + get_u32(pc + 1));      \
+         if (object->class_id == JS_CLASS_OBJECT && !object->is_exotic && \
+-            site->shape == object->shape) {                            \
++            site->target == (uintptr_t)object->shape) {                            \
+             *sp++ = JS_DupValue(ctx, object->prop[site->prop_offset].u.value); \
+             pc += 5;                                                   \
+             break;                                                     \
+@@ -19382,7 +19384,7 @@
+                 if (JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT) {
+                     JSObject *p = JS_VALUE_GET_OBJ(obj);
+                     if (p->class_id == JS_CLASS_OBJECT && !p->is_exotic &&
+-                        site->shape == p->shape && site->secondary_offset != RDI_PROTO_SENTINEL) {
++                        site->target == (uintptr_t)p->shape) {
+                         uint32_t offset = site->prop_offset;
+                         JSShapeProperty *prs = &get_shape_prop(p->shape)[offset];
+                         if ((prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) == JS_PROP_WRITABLE) {
+diff -ruN /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_2SLOT_v3/read_ic_opcodes.inc /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_SINGLE16_v3/read_ic_opcodes.inc
+--- /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_2SLOT_v3/read_ic_opcodes.inc	2026-12-03 12:29:34.908325269 +0800
++++ /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_SINGLE16_v3/read_ic_opcodes.inc	2026-12-03 15:32:37.954339981 +0800
+@@ -1,7 +1,7 @@
+ /* The miss body below retains upstream GET_FIELD_INLINE's normal search. */
+ #define GET_READ_IC(name, keep)                                          \
+     {                                                                   \
+-        uint32_t delta = get_u32(pc), offset;                            \
++        uint32_t delta = get_u32(pc);                                   \
+         ReadICSite *site = (ReadICSite *)(pc + delta);                   \
+         JSValue obj = sp[-1], val;                                      \
+         JSAtom atom;                                                    \
+@@ -14,31 +14,22 @@
+         if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {            \
+             p = JS_VALUE_GET_OBJ(obj);                                  \
+             if (p->class_id == JS_CLASS_OBJECT && !p->is_exotic) {        \
+-                if (keep && site->secondary_offset == RDI_PROTO_SENTINEL) {       \
+-                    if (site->shape == p->shape) {                                \
+-                        ProtoRead *entry = site->alt.proto_read;                  \
+-                        if (entry->epoch == ctx->rt->proto_epoch[site->atom & 63]) {\
+-                            JSObject *holder = entry->holder;                     \
+-                            REF_COUNT(W_REF_HIT);                                 \
+-                            val = JS_DupValue(ctx, holder->prop[site->prop_offset].u.value);\
+-                            goto name ## _done;                                   \
+-                        }                                                         \
+-                    }                                                             \
+-                    offset = UINT32_MAX;                               \
+-                } else {                                               \
+-                    offset = rdi_probe(site, p->shape RDI_DARG(d));      \
+-                }                                                      \
+-                if (offset != UINT32_MAX) {                             \
+-                    RDI_COUNT(hits);                                   \
+-                    val = JS_DupValue(ctx, p->prop[offset].u.value);     \
+-                    goto name ## _done;                                \
++                uintptr_t target = site->target;                        \
++                if (keep && (target & RDI_PROTO_TAG)) {                 \
++                    ProtoRead *entry = (ProtoRead *)(target & ~RDI_PROTO_TAG); \
++                    if (entry->shape == p->shape &&                     \
++                        entry->epoch == ctx->rt->proto_epoch[site->atom & 63]) { \
++                        JSObject *holder = entry->holder;               \
++                        REF_COUNT(W_REF_HIT);                           \
++                        val = JS_DupValue(ctx, holder->prop[site->prop_offset].u.value); \
++                        goto name ## _done;                             \
++                    }                                                   \
++                } else if (target == (uintptr_t)p->shape) {             \
++                    RDI_COUNT(hits);                                    \
++                    val = JS_DupValue(ctx, p->prop[site->prop_offset].u.value); \
++                    goto name ## _done;                                 \
+                 }                                                       \
+-                if (!keep && site->alt.secondary_shape == p->shape) {             \
+-                    offset = rdi_promote(site);                                   \
+-                    val = JS_DupValue(ctx, p->prop[offset].u.value);              \
+-                    goto name ## _done;                                           \
+-                }                                                                 \
+-                RDI_COUNT(shape_misses);                               \
++                RDI_COUNT(shape_misses);                                \
+             }                                                           \
+         }                                                               \
+         RDI_COUNT(fallback);                                            \
+@@ -55,20 +46,18 @@
+                     val = JS_DupValue(ctx, pr->u.value);                \
+                     if (p != origin) {                                 \
+                         RDI_REASON(inherited);                         \
+-                        if (keep && pr - p->prop < RDI_PROTO_SENTINEL)        \
+-                            v6_proto_update(ctx, site, origin, p, pr - p->prop);\
++                        if (keep)                                       \
++                            v6_proto_update(ctx, site, origin, p, pr - p->prop); \
+                     }                                                  \
+                     else if (p->class_id != JS_CLASS_OBJECT || p->is_exotic) { RDI_REASON(special); } \
+                     else if (!p->shape->is_hashed) { RDI_REASON(unhashed); } \
+                     else {                                              \
+                         RDI_REASON(own_miss);                           \
+-                        if (pr - p->prop < RDI_PROTO_SENTINEL) {              \
+-                            if (keep) {                                       \
+-                                rdi_update(ctx, site, p->shape, pr - p->prop RDI_DARG(d));\
+-                            } else {                                          \
+-                                rdi_update_own(ctx, site, p->shape, pr - p->prop RDI_DARG(d));\
+-                            }                                                 \
+-                        }                                                     \
++                        if (keep) {                                     \
++                            rdi_update(ctx, site, p->shape, pr - p->prop RDI_DARG(d)); \
++                        } else {                                        \
++                            rdi_update_own(ctx, site, p->shape, pr - p->prop RDI_DARG(d)); \
++                        }                                               \
+                     }                                                   \
+                     break;                                              \
+                 }                                                       \
+diff -ruN /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_2SLOT_v3/read_ic_runtime.inc /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_SINGLE16_v3/read_ic_runtime.inc
+--- /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_2SLOT_v3/read_ic_runtime.inc	2026-12-03 12:29:34.908373535 +0800
++++ /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_SINGLE16_v3/read_ic_runtime.inc	2026-12-03 15:32:37.954314991 +0800
+@@ -6,40 +6,25 @@
+ 
+ static force_inline uint32_t rdi_probe(ReadICSite *s, JSShape *shape RDI_DPARAM)
+ {
+-#if RDI_CAPACITY == 1
+     RDI_COUNT(comparisons);
+-    if (s->shape == shape)
++    if (s->target == (uintptr_t)shape)
+         return s->prop_offset;
+-#else
+-    unsigned i, first = s->recent;
+-    RDI_COUNT(comparisons);
+-    if (s->shape[first] == shape)
+-        return s->prop_offset[first];
+-    for (unsigned k = 1; k < 4; k++) {
+-        i = (first + k) & 3;
+-        RDI_COUNT(comparisons);
+-        if (s->shape[i] == shape) {
+-            s->recent = i;
+-            return s->prop_offset[i];
+-        }
+-    }
+-#endif
+     return UINT32_MAX;
+ }
++
+ static force_inline void rdi_update(JSContext *ctx, ReadICSite *s,
+                                     JSShape *shape, uint32_t offset RDI_DPARAM)
+ {
+     RDI_COUNT(updates);
+-    JSShape *old = s->shape;
+-    ProtoRead *old_holder = s->secondary_offset == RDI_PROTO_SENTINEL
+-                                ? s->alt.proto_read : NULL;
++    uintptr_t old_slot = s->target;
++    assert(((uintptr_t)shape & RDI_PROTO_TAG) == 0);
+     js_dup_shape(shape);
+-    s->shape = shape;
+-    s->alt.secondary_shape = NULL;
+-    s->secondary_offset = 0;
++    s->target = (uintptr_t)shape;
+     s->prop_offset = offset;
+-    proto_read_free(ctx->rt, old_holder);
+-    js_free_shape_null(ctx->rt, old);
++    if (old_slot & RDI_PROTO_TAG)
++        proto_read_free(ctx->rt, (ProtoRead *)(old_slot & ~RDI_PROTO_TAG));
++    else
++        js_free_shape_null(ctx->rt, (JSShape *)old_slot);
+ }
+ #include "pointer.inc"
+ 
+@@ -49,11 +34,11 @@
+     for (i = 0; i < b->read_ic_count; i++) {
+         ReadICSite *s = &b->read_ic_sites[i];
+         JS_FreeAtomRT(rt, s->atom);
+-        if (s->secondary_offset == RDI_PROTO_SENTINEL)
+-            proto_read_free(rt, s->alt.proto_read);
++        uintptr_t slot = s->target;
++        if (slot & RDI_PROTO_TAG)
++            proto_read_free(rt, (ProtoRead *)(slot & ~RDI_PROTO_TAG));
+         else
+-            js_free_shape_null(rt, s->alt.secondary_shape);
+-        js_free_shape_null(rt, s->shape);
++            js_free_shape_null(rt, (JSShape *)slot);
+     }
+ #ifdef READ_IC_DIAGNOSTIC
+     rdi_diag_release(b);
+diff -ruN /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_2SLOT_v3/read_ic_types.h /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_SINGLE16_v3/read_ic_types.h
+--- /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_2SLOT_v3/read_ic_types.h	2026-12-03 12:29:34.908396038 +0800
++++ /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_SINGLE16_v3/read_ic_types.h	2026-12-03 15:32:37.954231163 +0800
+@@ -1,16 +1,12 @@
+-/* Experimental per-final-read-site IC. No QuickJS-NG runtime code imported. */
++/* Experimental per-final-read-site 16B single-slot IC. */
+ #include "read_ic_config.h"
+-#define RDI_PROTO_SENTINEL UINT16_MAX
++#define RDI_PROTO_TAG ((uintptr_t)1)
+ typedef struct ReadICSite {
+-    JSShape *shape;
+-    union {
+-        JSShape *secondary_shape;
+-        struct ProtoRead *proto_read;
+-    } alt;
+-    uint16_t prop_offset, secondary_offset;
++    uintptr_t target; /* bit 0 == 0: JSShape *shape; bit 0 == 1: ProtoRead *entry */
++    uint32_t prop_offset;
+     JSAtom atom;
+ } ReadICSite;
+-_Static_assert(sizeof(ReadICSite) == 24, "unified read record");
++_Static_assert(sizeof(ReadICSite) == 16, "16B single-slot read record");
+ 
+ typedef struct RDIFunctionDiag RDIFunctionDiag;
+ #ifdef READ_IC_DIAGNOSTIC

@@ -1,0 +1,72 @@
+{
+  "2SLOT_v3": {
+    "default_phase": 16,
+    "phases": {
+      "16": {
+        "pad": null,
+        "addr": "0x26350",
+        "nm": "0000000000026350 000000000000b506 t JS_CallInternal",
+        "binary": "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/qjs_2SLOT_v3_m16"
+      },
+      "32": {
+        "pad": 1,
+        "addr": "0x26360",
+        "nm": "0000000000026360 000000000000b4f6 t JS_CallInternal",
+        "binary": "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/qjs_2SLOT_v3_m32"
+      },
+      "48": {
+        "pad": 16,
+        "addr": "0x26370",
+        "nm": "0000000000026370 000000000000b4e6 t JS_CallInternal",
+        "binary": "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/qjs_2SLOT_v3_m48"
+      },
+      "0": {
+        "pad": 32,
+        "addr": "0x26380",
+        "nm": "0000000000026380 000000000000b4d6 t JS_CallInternal",
+        "binary": "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/qjs_2SLOT_v3_m00"
+      }
+    }
+  },
+  "SINGLE16_v3": {
+    "default_phase": 16,
+    "phases": {
+      "16": {
+        "pad": null,
+        "addr": "0x263d0",
+        "nm": "00000000000263d0 000000000000b3ea t JS_CallInternal",
+        "binary": "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/qjs_SINGLE16_v3_m16"
+      },
+      "32": {
+        "pad": 1,
+        "addr": "0x263e0",
+        "nm": "00000000000263e0 000000000000b3da t JS_CallInternal",
+        "binary": "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/qjs_SINGLE16_v3_m32"
+      },
+      "48": {
+        "pad": 16,
+        "addr": "0x263f0",
+        "nm": "00000000000263f0 000000000000b3ca t JS_CallInternal",
+        "binary": "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/qjs_SINGLE16_v3_m48"
+      },
+      "0": {
+        "pad": 32,
+        "addr": "0x26400",
+        "nm": "0000000000026400 000000000000b3ba t JS_CallInternal",
+        "binary": "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/qjs_SINGLE16_v3_m00"
+      }
+    }
+  },
+  "asm": {
+    "2SLOT_v3": {
+      "frame": "0x288",
+      "instructions": 10762,
+      "jumps": 1715
+    },
+    "SINGLE16_v3": {
+      "frame": "0x288",
+      "instructions": 10718,
+      "jumps": 1710
+    }
+  }
+}

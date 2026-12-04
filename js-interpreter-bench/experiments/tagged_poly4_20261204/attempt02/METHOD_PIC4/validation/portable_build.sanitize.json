@@ -1,0 +1,25 @@
+{
+  "command": [
+    "gcc",
+    "-fsanitize=address,undefined",
+    "-fno-omit-frame-pointer",
+    "-no-pie",
+    "-I",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt02/METHOD_PIC4/builds/work/sanitize",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt02/METHOD_PIC4/validation/portable_sanitize.c",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt02/METHOD_PIC4/builds/work/sanitize/.obj/asan/ubsan/quickjs-libc.o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt02/METHOD_PIC4/builds/work/sanitize/.obj/asan/ubsan/quickjs.o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt02/METHOD_PIC4/builds/work/sanitize/.obj/asan/ubsan/dtoa.o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt02/METHOD_PIC4/builds/work/sanitize/.obj/asan/ubsan/libregexp.o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt02/METHOD_PIC4/builds/work/sanitize/.obj/asan/ubsan/libunicode.o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt02/METHOD_PIC4/builds/work/sanitize/.obj/asan/ubsan/cutils.o",
+    "-lm",
+    "-lpthread",
+    "-ldl",
+    "-o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt02/METHOD_PIC4/validation/portable_sanitize"
+  ],
+  "exit_code": 0,
+  "stdout": "",
+  "stderr": ""
+}

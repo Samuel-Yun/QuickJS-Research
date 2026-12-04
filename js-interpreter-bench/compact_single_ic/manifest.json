@@ -1,0 +1,164 @@
+{
+  "canonical_name": "COMPACT_SINGLE_IC",
+  "previous_experiment_label": "SINGLE16_v3",
+  "parent": "EVAL_AWARE_IC",
+  "previous_parent_label": "2SLOT_v3",
+  "frozen_on": "2026-12-03",
+  "branch_at_freeze": "myx",
+  "repository_head_at_freeze": "e2bc1885ca1990af6bd3e0f31c3410feae3d7915",
+  "experiment": "js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01",
+  "engine_source_dir": "js-interpreter-bench/experiments/single_vs_2slot_v3_20261203/attempt01/src_SINGLE16_v3",
+  "compiler": "gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+  "release_command": [
+    "make",
+    "-j8",
+    "-o",
+    "repl.c",
+    "qjs",
+    "qjsc"
+  ],
+  "source_archive": {
+    "path": "COMPACT_SINGLE_IC-source.tar.gz",
+    "sha256": "42a10c4b3607f787e08a52dda486d48421a58a4882d03e111ee299a8cd9f1490",
+    "file_count": 44
+  },
+  "sources": {
+    "LICENSE": "598fd7fc928e4350abce36e337ba5a1346923c5c692f5be92c3d8e29ddd7c18d",
+    "Makefile": "eb55139e6f7f62709a7953ebee7468c65e62f4af1267d58f2f9f5fa5ce425102",
+    "VERSION": "234057c4079458cba9862d4bbb6f8a059ac2e4a194947673da0ad38ca16a37fd",
+    "compat/test-closefrom.c": "908292489b2cd6df40663b754af3f9ad320266bb782454cce0890b891c50cd3f",
+    "ctor_extended.inc": "1e81f473b74736fd2f85b98955b4200ce5022a2167af12178ff2c7fc775e8e31",
+    "ctor_recipes.inc": "a52dad59eba17c6ebf489de5166950c1366beb6e62bab17482e12e34a99cfdb6",
+    "cutils.c": "b73a403a59da30726257ddbdf5e399298941c1def997782ee0d4d33f796a80a2",
+    "cutils.h": "d2da6d06a75b9e6c116c82b7a41df6bcc170c8b1779f374fa953ecf688eda647",
+    "dtoa.c": "af5abd68fa9806d1a19bdd5f2daef00d5fd0990ae56311382dfed4700343f074",
+    "dtoa.h": "462070f7678a894b9f3612422f280f4dce412eb360a5cc585a513f407fc23114",
+    "edge_strong_helpers.inc": "5e0645061dc10be615d09f019a532759115c60c6b43d451cd5d9b2566efceac5",
+    "four_diag.inc": "cdad40ec5e26449b18b75abaf5eec6134c9badf4abfbdeb5a46744070aba7f66",
+    "four_prepare.inc": "cd7cae6564d0c4a0150e060f6e4816e34dc120f8028d2ac60007daab56f45957",
+    "four_runtime.inc": "97e623567b0bc4d2a34263e14669f10307b265208d1f899cdaf5bd5d3db93039",
+    "libregexp-opcode.h": "2a98d646089f3a72f25480116297c5fdb5b28fd9f815447273951f4ade4a115e",
+    "libregexp.c": "fdfcf86167029ab2c39c35730d4ae6875b7bbeb9406a0fcc886de4e9b1f5e2ac",
+    "libregexp.h": "f5c5ef1899f224dcc718422a22c789ef9d8b5b837b622818fcfaf681ae793446",
+    "libunicode-table.h": "cf782bc7a07549e976f606bd3cb8555858482b279574554dcb8d46412986006c",
+    "libunicode.c": "26203ae888c0582e7d0e2113f13db0c9b39dc7b0b3836d68fa308c54f7a0898c",
+    "libunicode.h": "ce310152bc80d7415dcb657e23abd9a40bf83e393c0d05d325dae384bb01d259",
+    "list.h": "181c6b25d9d0e4853315d36a6e6fab3b2c3554271693d898a439384ba0f67c2b",
+    "pointer.inc": "c8a52008e0f0333c61b8cfcbcadbd69a428599613355b0de63191412de1a051e",
+    "proto.inc": "e77267c53c783baddd6022b4234536c54718dae3d7cd4109b65397ba1371081f",
+    "proto_epoch.inc": "b537c447df7baa0be5a7c5f5b9f2ed47c34f4702f6c874183b4a0c378bebcfd4",
+    "qjs.c": "dc855952aaf58e9db1d091225d28439b1f832412e156a1968a9504935cd4e448",
+    "qjsc.c": "e3e44bef9930982232d8c7dba71df7bd370b0a00ef1738fa9ab39b477e23bb0c",
+    "quickjs-atom.h": "342194359417664e652f54e7d682ee2ef91dd982e91f74decbde992a2c848236",
+    "quickjs-libc.c": "8c6c42619ab4edf1548b051c73bb2bee670003415b1de30d2910d71917859bce",
+    "quickjs-libc.h": "cfb4a6ab9533461a8abf8083f7d9f9a84d6bb26c92a7dd718984a7a1ddd754eb",
+    "quickjs-opcode.h": "fb25312cdb7e2b7a41fcfa042c48e5c8a0c7d9b86de243cedef6e44158cf2acf",
+    "quickjs.c": "1d67e8d366c2c603c14c6ef6f003813672e83dab1c82b0395293c40616e2d58f",
+    "quickjs.h": "2165f47772af9faee1798999a599fa9de850d1bf0259502dade1c25d4a588316",
+    "read_ic_config.h": "0fa10092c6af9444020f1f0bf3f6933c0b32cb0603d15047076737010caeec3f",
+    "read_ic_opcodes.inc": "5f1c15cccb8e3fb89293aa329a13f0e297465124dab5d1017e29bc749e28b0c8",
+    "read_ic_prepare.inc": "c71509eed85700e54282eb9d339717b6b9254150ee60db999677420db6dc1c87",
+    "read_ic_runtime.inc": "2465fd8237eb66c203b1934973f5dda86cd68d08ddf96a0bc3b4a9617a4f12ea",
+    "read_ic_types.h": "37deea0d7e3696b856907f832e79eabc02e8593e649eba46d1275322b2b9c3b6",
+    "repl.c": "c946c81a2be8632467459be1fe094982c28dc6eac296b24b0b7c3cdf2f2782b1",
+    "repl.js": "7be3d5a70a6538ec9f44eff06f57572c75ce1e323e3f236d1d535ac26fbde60d",
+    "run-test262.c": "e4a87a297dd037ae2c3886556bfca88c0c2ec4e4f38c8d2dc3318defa250b222",
+    "sparse_runtime.inc": "de41064d8d55bb5b7940d783b25c6e7ff16678fe2fd1739123b5e745ec2e804f",
+    "typed.inc": "16efee4c69664d5b365ee871419e5789dd2ae3c0e7632296c7e0c07b0520c7dc",
+    "unicode_gen.c": "a86452d73a5dca52a1561cc7cb40ded704fcc2cba1f74676cc7102b428396ca8",
+    "unicode_gen_def.h": "0c30cfd5dd29d7708f6e0045cb2e3ed92207697bb2b5eece39f336db007a055f"
+  },
+  "patch": {
+    "path": "EVAL_AWARE_IC-to-COMPACT_SINGLE_IC.patch",
+    "sha256": "edf745b81ff736b06e8d250d901c1ba592e51238b9d9bc889e87f2e4fdf0de3a",
+    "applies_to": "EVAL_AWARE_IC",
+    "changed_files": [
+      "pointer.inc",
+      "proto.inc",
+      "quickjs.c",
+      "read_ic_opcodes.inc",
+      "read_ic_runtime.inc",
+      "read_ic_types.h"
+    ],
+    "historical_patch_sha256": "59ed225a6b47cf3321f22e9f69744ba0595b19b3279822e6e74115282b8f4d24",
+    "parent_manifest": "js-interpreter-bench/eval_aware_ic/manifest.json"
+  },
+  "measured_release_sha256": "3a413c89392875c7fa0d0ed7c5acce03dc76916a19fc9f42b191418c579715b9",
+  "measured_qjsc_sha256": "eae3f50df4e186cd72b1baaff81c60deb52d7a6b7f2293558417f52967ab6123",
+  "benchmarks": {
+    "raw_count": 344,
+    "cpu": 2,
+    "timezone": "Asia/Shanghai",
+    "locale": "C",
+    "default_phase": 16,
+    "phase_builds": {
+      "COMPACT_SINGLE_IC": {
+        "m00": {
+          "binary_sha256": "2921a9592c914478f9a2b2842276866ec683ce6f1773b6174b4f3eaec03a8e85",
+          "padding_nops": 32,
+          "interpreter_address": "0x26400"
+        },
+        "m16": {
+          "binary_sha256": "3a413c89392875c7fa0d0ed7c5acce03dc76916a19fc9f42b191418c579715b9",
+          "padding_nops": null,
+          "interpreter_address": "0x263d0"
+        },
+        "m32": {
+          "binary_sha256": "5689d41b3f2edae9df45117204f9a789e10bdf0290b497158de6e2eb64326661",
+          "padding_nops": 1,
+          "interpreter_address": "0x263e0"
+        },
+        "m48": {
+          "binary_sha256": "43af53d6d2a8f181b8c13b62563ef1efe35db11159357e4fec1dc5779327b4c7",
+          "padding_nops": 16,
+          "interpreter_address": "0x263f0"
+        }
+      },
+      "EVAL_AWARE_IC": {
+        "m00": {
+          "binary_sha256": "7eea133a75cb213824021dc8b096105730e48400906d2e09f42d7bba9636b1ef",
+          "padding_nops": 32,
+          "interpreter_address": "0x26380"
+        },
+        "m16": {
+          "binary_sha256": "47b3155ce387195d0ddfa7fe134fd790acbafe7fb4267353b827b68aa440698d",
+          "padding_nops": null,
+          "interpreter_address": "0x26350"
+        },
+        "m32": {
+          "binary_sha256": "2d83a0f333cae6980fdb429f147b70186186565b3329fc701b9f9b06f0a486e1",
+          "padding_nops": 1,
+          "interpreter_address": "0x26360"
+        },
+        "m48": {
+          "binary_sha256": "96b8c07831f115a60e1f118ba8d38afb978a59d06883d22d9fa47cc02a3dce54",
+          "padding_nops": 16,
+          "interpreter_address": "0x26370"
+        }
+      }
+    },
+    "historical_A_reference": "js-interpreter-bench/experiments/ortho_nest_20261201/attempt01/phases/summary.json",
+    "archived": {
+      "results/four_phases.jsonl": "45bfaf4d52173392b9e3958787ae1a5a74654769143a42694cde74dc05709b69",
+      "results/octane.csv": "388fcaa4fc94dbad6ef6d586fb0e6df633da5aec56dcbb18bdfecbb140feef78",
+      "results/summary.json": "c734fff89369ba0698d2c67846d47bdfe8f17196956f31b12821a1d510ba26c0",
+      "results/sunspider.csv": "323568f6eb85a9f4bbb1f7c5d4005f4b74ef99cdcf95bb505725bdf1bde29954"
+    }
+  },
+  "smoke_test": {
+    "path": "tests/single_slot.js",
+    "sha256": "7d6209478b5c9eeb893c539018f5e3de11a1e2bc5c929c7d7c76fa2378823e76",
+    "expected": "SINGLE16_TEST_OK"
+  },
+  "freeze_validation": {
+    "archive_build": "PASS",
+    "portable_patch_source_hashes": "PASS",
+    "original_experiment_patch_source_hashes": "PASS",
+    "smoke": "PASS on rebuilt and measured qjs",
+    "qjsc_c": "PASS",
+    "rebuilt_vs_measured_elf_sections": {
+      ".text": true,
+      ".rodata": true
+    }
+  }
+}

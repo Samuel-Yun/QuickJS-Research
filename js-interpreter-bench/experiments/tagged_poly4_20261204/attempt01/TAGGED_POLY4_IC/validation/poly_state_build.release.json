@@ -1,0 +1,26 @@
+{
+  "command": [
+    "gcc",
+    "-O0",
+    "-g",
+    "-fwrapv",
+    "-D_GNU_SOURCE",
+    "-DHAVE_CLOSEFROM",
+    "-DCONFIG_VERSION=\"2026-06-04\"",
+    "-I",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt01/TAGGED_POLY4_IC/builds/work/release",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt01/poly_state.c",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt01/TAGGED_POLY4_IC/builds/work/release/.obj/dtoa.o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt01/TAGGED_POLY4_IC/builds/work/release/.obj/libregexp.o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt01/TAGGED_POLY4_IC/builds/work/release/.obj/libunicode.o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt01/TAGGED_POLY4_IC/builds/work/release/.obj/cutils.o",
+    "-lm",
+    "-lpthread",
+    "-ldl",
+    "-o",
+    "/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt01/TAGGED_POLY4_IC/validation/poly_state_release"
+  ],
+  "exit_code": 0,
+  "stdout": "",
+  "stderr": "In file included from /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt01/poly_state.c:2:\n/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt01/TAGGED_POLY4_IC/builds/work/release/quickjs.c: In function 'js_default_module_normalize_name':\n/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt01/TAGGED_POLY4_IC/builds/work/release/quickjs.c:30376:7: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]\n30376 |     p = strrchr(base_name, '/');\n      |       ^\nIn file included from /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt01/TAGGED_POLY4_IC/builds/work/release/four_runtime.inc:171,\n                 from /home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt01/TAGGED_POLY4_IC/builds/work/release/quickjs.c:6251:\n/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt01/TAGGED_POLY4_IC/builds/work/release/ctor_extended.inc: In function 'ctor_ext_try':\n/home/wssy/workspace/QuickJS-Research/js-interpreter-bench/experiments/tagged_poly4_20261204/attempt01/TAGGED_POLY4_IC/builds/work/release/ctor_extended.inc:202:13: warning: ignoring return value of 'js_poll_interrupts' declared with attribute 'warn_unused_result' [-Wunused-result]\n  202 |             js_poll_interrupts(ctx);\n      |             ^~~~~~~~~~~~~~~~~~~~~~~\n"
+}

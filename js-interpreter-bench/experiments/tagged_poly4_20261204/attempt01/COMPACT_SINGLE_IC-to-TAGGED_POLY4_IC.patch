@@ -1,0 +1,477 @@
+--- a/read_ic_types.h
++++ b/read_ic_types.h
+@@ -1,12 +1,14 @@
+-/* Experimental per-final-read-site 16B single-slot IC. */
++/* Per-final-read-site 16B IC with optional polymorphic storage. */
+ #include "read_ic_config.h"
+ #define RDI_PROTO_TAG ((uintptr_t)1)
++#define RDI_POLY_TAG ((uintptr_t)2)
++#define RDI_TAG_MASK (RDI_PROTO_TAG | RDI_POLY_TAG)
+ typedef struct ReadICSite {
+-    uintptr_t target; /* bit 0 == 0: JSShape *shape; bit 0 == 1: ProtoRead *entry */
++    uintptr_t target; /* 0/00: empty/JSShape *, 01: ProtoRead *, 10: PolyRead * */
+     uint32_t prop_offset;
+     JSAtom atom;
+ } ReadICSite;
+-_Static_assert(sizeof(ReadICSite) == 16, "16B single-slot read record");
++_Static_assert(sizeof(ReadICSite) == 16, "16B read record");
+ 
+ typedef struct RDIFunctionDiag RDIFunctionDiag;
+ #ifdef READ_IC_DIAGNOSTIC
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -6717,9 +6717,11 @@
+                 ReadICSite *s = &b->read_ic_sites[ri];
+                 uintptr_t target = s->target;
+                 if (target & RDI_PROTO_TAG) {
+-                    ProtoRead *pr = (ProtoRead *)(target & ~RDI_PROTO_TAG);
++                    ProtoRead *pr = (ProtoRead *)(target & ~RDI_TAG_MASK);
+                     mark_func(rt, &pr->shape->header);
+                     mark_func(rt, &pr->holder->header);
++                } else if (target & RDI_POLY_TAG) {
++                    rdi_poly_mark(rt, (PolyRead *)(target & ~RDI_TAG_MASK), mark_func);
+                 } else if (target) {
+                     mark_func(rt, &((JSShape *)target)->header);
+                 }
+--- a/proto.inc
++++ b/proto.inc
+@@ -16,42 +16,17 @@
+     }
+ }
+ 
+-static no_inline void v6_proto_update(JSContext *ctx, ReadICSite *site,
+-                                     JSObject *receiver, JSObject *holder, uint32_t offset)
++static BOOL rdi_proto_eligible(JSObject *receiver, JSObject *holder,
++                               uint32_t epoch)
+ {
+-    JSRuntime *rt = ctx->rt;
+-    uint32_t epoch = rt->proto_epoch[site->atom & 63];
+     if (!receiver->shape->is_hashed || epoch == UINT32_MAX ||
+         receiver->class_id != JS_CLASS_OBJECT || receiver->is_exotic)
+-        return;
+-    JSObject *p;
+-    for (p = receiver->shape->proto; p; p = p->shape->proto) {
++        return FALSE;
++    for (JSObject *p = receiver->shape->proto; p; p = p->shape->proto) {
+         if (p->class_id != JS_CLASS_OBJECT || p->is_exotic || !p->is_prototype)
+-            return;
++            return FALSE;
+         if (p == holder)
+-            break;
++            return TRUE;
+     }
+-    if (p != holder)
+-        return;
+-    uintptr_t old_slot = site->target;
+-    ProtoRead *entry = (old_slot & RDI_PROTO_TAG)
+-                           ? (ProtoRead *)(old_slot & ~RDI_PROTO_TAG) : NULL;
+-    JSShape *old_shape = entry ? entry->shape : (JSShape *)old_slot;
+-    JSObject *old_holder = entry ? entry->holder : NULL;
+-    if (!entry) {
+-        entry = js_malloc_rt(rt, sizeof(*entry));
+-        if (!entry)
+-            return;
+-    }
+-    assert(((uintptr_t)entry & RDI_PROTO_TAG) == 0);
+-    JS_DupValue(ctx, JS_MKPTR(JS_TAG_OBJECT, holder));
+-    entry->shape = js_dup_shape(receiver->shape);
+-    entry->holder = holder;
+-    entry->epoch = epoch;
+-    site->target = (uintptr_t)entry | RDI_PROTO_TAG;
+-    site->prop_offset = offset;
+-    REF_COUNT(W_REF_FILL);
+-    js_free_shape_null(rt, old_shape);
+-    if (old_holder)
+-        JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_OBJECT, old_holder));
++    return FALSE;
+ }
+--- a/read_ic_runtime.inc
++++ b/read_ic_runtime.inc
+@@ -4,39 +4,84 @@
+ #endif
+ #include "proto.inc"
+ 
+-static force_inline uint32_t rdi_probe(ReadICSite *s, JSShape *shape RDI_DPARAM)
++#include "poly.inc"
++
++/* The original named-property lookup and its learning stay out of the VM loop. */
++static no_inline JSValue rdi_read_miss(JSContext *ctx, ReadICSite *site,
++                                      JSValue *sp, JSStackFrame *sf,
++                                      const uint8_t *pc, BOOL keep RDI_DPARAM)
+ {
+-    RDI_COUNT(comparisons);
+-    if (s->target == (uintptr_t)shape)
+-        return s->prop_offset;
+-    return UINT32_MAX;
++    JSValue obj = sp[-1];
++    if (site->target & RDI_POLY_TAG) {
++        JSValue val = rdi_poly_probe(ctx, site, obj);
++        if (!JS_IsUninitialized(val))
++            return val;
++    }
++
++    RDI_COUNT(fallback);
++    JSAtom atom = site->atom;
++    if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {
++        JSObject *origin = JS_VALUE_GET_OBJ(obj);
++        JSObject *p = origin;
++        for (;;) {
++            JSProperty *pr;
++            JSShapeProperty *prs = find_own_property(&pr, p, atom);
++            if (prs) {
++                if (unlikely(prs->flags & JS_PROP_TMASK)) {
++                    RDI_REASON(descriptor);
++                    break;
++                }
++                JSValue val = JS_DupValue(ctx, pr->u.value);
++                if (p != origin) {
++                    RDI_REASON(inherited);
++                    uint32_t epoch = ctx->rt->proto_epoch[atom & 63];
++                    if (keep && rdi_proto_eligible(origin, p, epoch)) {
++                        REF_COUNT(W_REF_FILL);
++                        rdi_learn(ctx, site, origin->shape, p, pr - p->prop, epoch);
++                    }
++                } else if (p->class_id != JS_CLASS_OBJECT || p->is_exotic) {
++                    RDI_REASON(special);
++                } else if (!p->shape->is_hashed) {
++                    RDI_REASON(unhashed);
++                } else {
++                    RDI_REASON(own_miss);
++                    RDI_COUNT(updates);
++                    if (!keep)
++                        REF_COUNT(W_REF_FILL);
++                    rdi_learn(ctx, site, p->shape, NULL, pr - p->prop, 0);
++                }
++                return val;
++            }
++            if (unlikely(p->is_exotic)) {
++                RDI_REASON(special);
++                obj = JS_MKPTR(JS_TAG_OBJECT, p);
++                break;
++            }
++            p = p->shape->proto;
++            if (!p) {
++                RDI_REASON(missing);
++                return JS_UNDEFINED;
++            }
++        }
++    } else {
++        RDI_REASON(primitive);
++    }
++    sf->cur_pc = pc;
++    return JS_GetPropertyInternal(ctx, obj, atom, sp[-1], 0);
+ }
+-
+-static force_inline void rdi_update(JSContext *ctx, ReadICSite *s,
+-                                    JSShape *shape, uint32_t offset RDI_DPARAM)
+-{
+-    RDI_COUNT(updates);
+-    uintptr_t old_slot = s->target;
+-    assert(((uintptr_t)shape & RDI_PROTO_TAG) == 0);
+-    js_dup_shape(shape);
+-    s->target = (uintptr_t)shape;
+-    s->prop_offset = offset;
+-    if (old_slot & RDI_PROTO_TAG)
+-        proto_read_free(ctx->rt, (ProtoRead *)(old_slot & ~RDI_PROTO_TAG));
+-    else
+-        js_free_shape_null(ctx->rt, (JSShape *)old_slot);
+-}
+-#include "pointer.inc"
+ 
+ static void rdi_free(JSRuntime *rt, JSFunctionBytecode *b)
+ {
+     uint32_t i;
+     for (i = 0; i < b->read_ic_count; i++) {
+         ReadICSite *s = &b->read_ic_sites[i];
++        uintptr_t slot = s->target;
++        s->target = 0;
+         JS_FreeAtomRT(rt, s->atom);
+-        uintptr_t slot = s->target;
+         if (slot & RDI_PROTO_TAG)
+-            proto_read_free(rt, (ProtoRead *)(slot & ~RDI_PROTO_TAG));
++            proto_read_free(rt, (ProtoRead *)(slot & ~RDI_TAG_MASK));
++        else if (slot & RDI_POLY_TAG)
++            rdi_poly_free(rt, (PolyRead *)(slot & ~RDI_TAG_MASK));
+         else
+             js_free_shape_null(rt, (JSShape *)slot);
+     }
+--- a/pointer.inc
++++ /dev/null
+@@ -1,13 +0,0 @@
+-/* Single-slot own-property update (keep=0 never holds a ProtoRead). */
+-static force_inline void rdi_update_own(JSContext *ctx, ReadICSite *site,
+-                                        JSShape *shape, uint32_t offset RDI_DPARAM)
+-{
+-    RDI_COUNT(updates);
+-    REF_COUNT(W_REF_FILL);
+-    JSShape *old = (JSShape *)site->target;
+-    assert(((uintptr_t)shape & RDI_PROTO_TAG) == 0);
+-    js_dup_shape(shape);
+-    site->target = (uintptr_t)shape;
+-    site->prop_offset = offset;
+-    js_free_shape_null(ctx->rt, old);
+-}
+--- a/read_ic_opcodes.inc
++++ b/read_ic_opcodes.inc
+@@ -1,22 +1,18 @@
+-/* The miss body below retains upstream GET_FIELD_INLINE's normal search. */
++/* The monomorphic paths stay inline. Cache misses use the shared lookup. */
+ #define GET_READ_IC(name, keep)                                          \
+     {                                                                   \
+         uint32_t delta = get_u32(pc);                                   \
+         ReadICSite *site = (ReadICSite *)(pc + delta);                   \
+         JSValue obj = sp[-1], val;                                      \
+-        JSAtom atom;                                                    \
+-        JSObject *p, *origin;                                           \
+-        JSProperty *pr;                                                 \
+-        JSShapeProperty *prs;                                           \
+         RDI_DLOCAL((uint32_t)(site - b->read_ic_sites));                  \
+         pc += 4;                                                        \
+         RDI_QUERY();                                                    \
+         if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {            \
+-            p = JS_VALUE_GET_OBJ(obj);                                  \
++            JSObject *p = JS_VALUE_GET_OBJ(obj);                                  \
+             if (p->class_id == JS_CLASS_OBJECT && !p->is_exotic) {        \
+                 uintptr_t target = site->target;                        \
+                 if (keep && (target & RDI_PROTO_TAG)) {                 \
+-                    ProtoRead *entry = (ProtoRead *)(target & ~RDI_PROTO_TAG); \
++                    ProtoRead *entry = (ProtoRead *)(target & ~RDI_TAG_MASK); \
+                     if (entry->shape == p->shape &&                     \
+                         entry->epoch == ctx->rt->proto_epoch[site->atom & 63]) { \
+                         JSObject *holder = entry->holder;               \
+@@ -32,50 +28,8 @@
+                 RDI_COUNT(shape_misses);                                \
+             }                                                           \
+         }                                                               \
+-        RDI_COUNT(fallback);                                            \
+-        atom = site->atom;                                              \
+-        if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {            \
+-            p = origin = JS_VALUE_GET_OBJ(obj);                         \
+-            for (;;) {                                                  \
+-                prs = find_own_property(&pr, p, atom);                   \
+-                if (prs) {                                              \
+-                    if (unlikely(prs->flags & JS_PROP_TMASK)) {          \
+-                        RDI_REASON(descriptor);                        \
+-                        goto name ## _slow;                            \
+-                    }                                                   \
+-                    val = JS_DupValue(ctx, pr->u.value);                \
+-                    if (p != origin) {                                 \
+-                        RDI_REASON(inherited);                         \
+-                        if (keep)                                       \
+-                            v6_proto_update(ctx, site, origin, p, pr - p->prop); \
+-                    }                                                  \
+-                    else if (p->class_id != JS_CLASS_OBJECT || p->is_exotic) { RDI_REASON(special); } \
+-                    else if (!p->shape->is_hashed) { RDI_REASON(unhashed); } \
+-                    else {                                              \
+-                        RDI_REASON(own_miss);                           \
+-                        if (keep) {                                     \
+-                            rdi_update(ctx, site, p->shape, pr - p->prop RDI_DARG(d)); \
+-                        } else {                                        \
+-                            rdi_update_own(ctx, site, p->shape, pr - p->prop RDI_DARG(d)); \
+-                        }                                               \
+-                    }                                                   \
+-                    break;                                              \
+-                }                                                       \
+-                if (unlikely(p->is_exotic)) {                           \
+-                    RDI_REASON(special);                               \
+-                    obj = JS_MKPTR(JS_TAG_OBJECT, p);                   \
+-                    goto name ## _slow;                                \
+-                }                                                       \
+-                p = p->shape->proto;                                    \
+-                if (!p) { RDI_REASON(missing); val = JS_UNDEFINED; break; } \
+-            }                                                           \
+-        } else {                                                        \
+-            RDI_REASON(primitive);                                     \
+-        name ## _slow:                                                  \
+-            sf->cur_pc = pc;                                            \
+-            val = JS_GetPropertyInternal(ctx, obj, atom, sp[-1], 0);     \
+-            if (unlikely(JS_IsException(val))) goto exception;          \
+-        }                                                               \
++        val = rdi_read_miss(ctx, site, sp, sf, pc, keep RDI_DARG(d));   \
++        if (unlikely(JS_IsException(val))) goto exception;              \
+     name ## _done:                                                      \
+         if (keep) { *sp++ = val; }                                      \
+         else { JS_FreeValue(ctx, sp[-1]); sp[-1] = val; }                \
+--- /dev/null
++++ b/poly.inc
+@@ -0,0 +1,180 @@
++/* Only polymorphic sites allocate this record. Null holders denote own slots. */
++#ifndef RDI_POLY_DEMOTE_STREAK
++#define RDI_POLY_DEMOTE_STREAK 1024
++#endif
++
++enum { RDI_POLY_CAPACITY = 4 };
++
++typedef struct PolyRead {
++    JSShape *shapes[RDI_POLY_CAPACITY];
++    uint32_t offsets[RDI_POLY_CAPACITY];
++    uint8_t count, next_evict, has_proto;
++    uint16_t dom_streak;
++    uint32_t epochs[RDI_POLY_CAPACITY];
++    JSObject *holders[RDI_POLY_CAPACITY];
++} PolyRead;
++
++_Static_assert(_Alignof(JSShape) >= 4 && _Alignof(ProtoRead) >= 4 &&
++               _Alignof(PolyRead) >= 4, "read IC needs two pointer tag bits");
++_Static_assert(sizeof(PolyRead) == 104, "four-entry record on the experimental host");
++_Static_assert(RDI_POLY_DEMOTE_STREAK <= UINT16_MAX, "dominance counter width");
++
++static void rdi_release_entry(JSRuntime *rt, JSShape *shape, JSObject *holder)
++{
++    js_free_shape_null(rt, shape);
++    if (holder)
++        JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_OBJECT, holder));
++}
++
++static void rdi_poly_free(JSRuntime *rt, PolyRead *poly)
++{
++    PolyRead saved = *poly;
++    js_free_rt(rt, poly);
++    for (uint8_t i = 0; i < saved.count; i++)
++        rdi_release_entry(rt, saved.shapes[i], saved.holders[i]);
++}
++
++static void rdi_poly_mark(JSRuntime *rt, PolyRead *poly, JS_MarkFunc *mark_func)
++{
++    for (uint8_t i = 0; i < poly->count; i++) {
++        mark_func(rt, &poly->shapes[i]->header);
++        if (poly->holders[i])
++            mark_func(rt, &poly->holders[i]->header);
++    }
++}
++
++#if RDI_POLY_DEMOTE_STREAK
++static void rdi_poly_demote(JSRuntime *rt, ReadICSite *site, PolyRead *poly)
++{
++    uintptr_t target = (uintptr_t)poly->shapes[0];
++    if (poly->has_proto && poly->holders[0]) {
++        ProtoRead *entry = js_malloc_rt(rt, sizeof(*entry));
++        if (!entry)
++            return;
++        *entry = (ProtoRead){poly->shapes[0], poly->holders[0], poly->epochs[0]};
++        target = (uintptr_t)entry | RDI_PROTO_TAG;
++    }
++    /* Transfer slot 0's references to the new monomorphic record. */
++    site->prop_offset = poly->offsets[0];
++    site->target = target;
++    poly->shapes[0] = NULL;
++    poly->holders[0] = NULL;
++    rdi_poly_free(rt, poly);
++}
++#endif
++
++static no_inline JSValue rdi_poly_probe(JSContext *ctx, ReadICSite *site,
++                                        JSValueConst obj)
++{
++    PolyRead *poly = (PolyRead *)(site->target & ~RDI_TAG_MASK);
++
++    if (JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT) {
++        JSObject *receiver = JS_VALUE_GET_OBJ(obj);
++        if (receiver->class_id == JS_CLASS_OBJECT && !receiver->is_exotic) {
++            for (uint8_t i = 0; i < poly->count; i++) {
++                if (poly->shapes[i] != receiver->shape)
++                    continue;
++                JSObject *storage = receiver;
++                if (poly->has_proto && poly->holders[i]) {
++                    if (poly->epochs[i] != ctx->rt->proto_epoch[site->atom & 63])
++                        break;
++                    storage = poly->holders[i];
++                }
++                /* Releasing the other entries may run finalizers. Own the
++                   result before demotion and never use its slot address after. */
++                JSValue val = JS_DupValue(ctx, storage->prop[poly->offsets[i]].u.value);
++#if RDI_POLY_DEMOTE_STREAK
++                if (i != 0) {
++                    poly->dom_streak = 0;
++                } else if (++poly->dom_streak == RDI_POLY_DEMOTE_STREAK) {
++                    poly->dom_streak = 0;
++                    rdi_poly_demote(ctx->rt, site, poly);
++                }
++#endif
++                return val;
++            }
++        }
++    }
++    poly->dom_streak = 0;
++    return JS_UNINITIALIZED;
++}
++
++static void rdi_poly_store(PolyRead *poly, unsigned i, JSShape *shape,
++                           JSObject *holder, uint32_t offset, uint32_t epoch)
++{
++    poly->shapes[i] = shape;
++    poly->offsets[i] = offset;
++    poly->holders[i] = holder;
++    poly->epochs[i] = epoch;
++}
++
++static no_inline void rdi_learn(JSContext *ctx, ReadICSite *site,
++                                 JSShape *shape, JSObject *holder,
++                                 uint32_t offset, uint32_t epoch)
++{
++    JSRuntime *rt = ctx->rt;
++    uintptr_t target = site->target;
++    if (target & RDI_POLY_TAG) {
++        PolyRead *poly = (PolyRead *)(target & ~RDI_TAG_MASK);
++        unsigned i;
++        for (i = 0; i < poly->count && poly->shapes[i] != shape; i++) {
++        }
++        if (i == RDI_POLY_CAPACITY) {
++            i = poly->next_evict;
++            poly->next_evict = (i + 1) % RDI_POLY_CAPACITY;
++        } else if (i == poly->count) {
++            poly->count++;
++        }
++        JSShape *old_shape = poly->shapes[i];
++        JSObject *old_holder = poly->holders[i];
++        if (holder)
++            JS_DupValue(ctx, JS_MKPTR(JS_TAG_OBJECT, holder));
++        rdi_poly_store(poly, i, js_dup_shape(shape), holder, offset, epoch);
++        poly->has_proto = 0;
++        for (unsigned j = 0; j < poly->count; j++)
++            poly->has_proto |= poly->holders[j] != NULL;
++        poly->dom_streak = 0;
++        rdi_release_entry(rt, old_shape, old_holder);
++        return;
++    }
++
++    ProtoRead *old_proto = (target & RDI_PROTO_TAG)
++        ? (ProtoRead *)(target & ~RDI_TAG_MASK) : NULL;
++    JSShape *old_shape = old_proto ? old_proto->shape : (JSShape *)target;
++    JSObject *old_holder = old_proto ? old_proto->holder : NULL;
++    if (old_shape && old_shape != shape) {
++        PolyRead *poly = js_mallocz_rt(rt, sizeof(*poly));
++        if (poly) {
++            if (holder)
++                JS_DupValue(ctx, JS_MKPTR(JS_TAG_OBJECT, holder));
++            rdi_poly_store(poly, 0, js_dup_shape(shape), holder, offset, epoch);
++            rdi_poly_store(poly, 1, old_shape, old_holder, site->prop_offset,
++                           old_proto ? old_proto->epoch : 0);
++            poly->count = 2;
++            poly->has_proto = holder || old_holder;
++            site->target = (uintptr_t)poly | RDI_POLY_TAG;
++            /* The old monomorphic references now belong to slot 1. */
++            js_free_rt(rt, old_proto);
++            return;
++        }
++        return;
++    }
++    if (holder) {
++        ProtoRead *entry = old_proto;
++        if (!entry) {
++            entry = js_malloc_rt(rt, sizeof(*entry));
++            if (!entry)
++                return;
++        }
++        JS_DupValue(ctx, JS_MKPTR(JS_TAG_OBJECT, holder));
++        *entry = (ProtoRead){js_dup_shape(shape), holder, epoch};
++        target = (uintptr_t)entry | RDI_PROTO_TAG;
++    } else {
++        target = (uintptr_t)js_dup_shape(shape);
++    }
++    site->prop_offset = offset;
++    site->target = target;
++    if (!holder)
++        js_free_rt(rt, old_proto);
++    rdi_release_entry(rt, old_shape, old_holder);
++}

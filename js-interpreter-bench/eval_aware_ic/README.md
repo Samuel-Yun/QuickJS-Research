@@ -4,7 +4,9 @@
 
 ## 冻结身份
 
-这是 2026-12-03 冻结的性能候选，原实验标签为 `TYPED_EVAL_LAZY_v3`，父版为 `ORTHO_INIT_NEST`。它是当前已完成两套完整四相位基准的版本中，两套等权综合成绩最好的版本。后续提到「冻结的 EVAL_AWARE_IC」时，源码以本目录的归档和哈希清单为准。
+这是 2026-12-03 冻结的性能候选，原实验标签为 `TYPED_EVAL_LAZY_v3`，父版为 `ORTHO_INIT_NEST`。后续提到「冻结的 EVAL_AWARE_IC」时，源码以本目录的归档和哈希清单为准。
+
+后续同批四相位实验以本版本的 24 B 双槽实现为对照，[COMPACT_SINGLE_IC（紧凑单槽 IC）](../compact_single_ic/README.md) 的 Octane 和 SunSpider GM 分别快 0.67% 和 1.05%。其原实验标签为 `SINGLE16_v3`，目前两套等权综合成绩最好。
 
 | 文件 | 内容 |
 |---|---|
